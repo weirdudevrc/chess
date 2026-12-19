@@ -666,15 +666,18 @@
 
 <div id="algebra-panel" class="solver-mode-panel" style="display:none;">
   <div class="formula-bar">
-    Algebra Solver (+, −, ×, ÷, expand, factor) — e.g. <code>2x+6x^2-3x^2</code>, <code>(x+2)(x-3)</code>, <code>(x+2)/(4x+2x^2)</code>
+    Algebra Solver (+, −, ×, ÷, expand, factor) — e.g. <code>2x+6x^2-3x^2</code>, <code>(7a^3b^2+9a^5b^4)(5ab^4-2ab)</code>
   </div>
-  <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap;">
+  <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
     <input
       id="algebra-input"
       type="text"
-      placeholder="(x+2)/(4x+2x^2) or (2x+1)*(x+3)"
+      placeholder="(7a^3b^2+9a^5b^4)(5ab^4-2ab)"
       style="flex:1; min-width:220px; padding:8px 10px;"
     />
+    <button id="algebra-exp-toggle" type="button" aria-pressed="false" style="padding:8px 10px;">
+      Exponent: OFF
+    </button>
     <select id="algebra-op" style="padding:8px 10px;">
       <option value="simplify" selected>Simplify / Reduce</option>
       <option value="expand">Expand</option>
@@ -684,7 +687,7 @@
   </div>
   <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
     <button type="button" class="alg-sample" data-expr="2x+6x^2-3x^2">Add/Sub</button>
-    <button type="button" class="alg-sample" data-expr="(x+2)(2x-5)">Multiply</button>
+    <button type="button" class="alg-sample" data-expr="(7a^3b^2+9a^5b^4)(5ab^4-2ab)">Monomial Product</button>
     <button type="button" class="alg-sample" data-expr="(x+2)/(4x+2x^2)">Divide / Reduce</button>
     <button type="button" class="alg-sample" data-expr="(x^2-4)/(x-2)">Difference of Squares</button>
   </div>
@@ -695,75 +698,265 @@
 <script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Algebra.min.js"></script>
 <script>
 (() => {
-  function normalizeMath(raw) {
-    return raw
+  let exponentMode = false;
+
+  const expToggle = document.getElementById("algebra-exp-toggle");
+  const input = document.getElementById("algebra-input");
+  const opSelect = document.getElementById("algebra-op");
+  const runBtn = document.getElementById("algebra-run");
+  const out = document.getElementById("algebra-result");
+
+  function syncExpToggle() {
+    if (!expToggle) return;
+    expToggle.textContent = exponentMode ? "Exponent: ON" : "Exponent: OFF";
+    expToggle.setAttribute("aria-pressed", String(exponentMode));
+    expToggle.style.outline = exponentMode ? "2px solid #4f7cff" : "";
+  }
+
+  expToggle?.addEventListener("click", () => {
+    exponentMode = !exponentMode;
+    syncExpToggle();
+    if (exponentMode && input) {
+      const pos = input.selectionStart ?? input.value.length;
+      const before = input.value.slice(0, pos);
+      const after = input.value.slice(pos);
+      if (before && !/[\^+\-*/(\s]$/.test(before)) {
+        input.value = before + "^" + after;
+        const nextPos = pos + 1;
+        input.setSelectionRange(nextPos, nextPos);
+      }
+      input.focus();
+    }
+  });
+
+  // When Exponent is ON, typing a digit right after ^ stays in the exponent;
+  // typing a letter, operator, or space turns Exponent back OFF automatically.
+  input?.addEventListener("beforeinput", (e) => {
+    if (!exponentMode || !e.data) return;
+    const pos = input.selectionStart ?? input.value.length;
+    const before = input.value.slice(0, pos);
+    if (/^[a-zA-Z+\-*/()]$/.test(e.data)) {
+      exponentMode = false;
+      syncExpToggle();
+    } else if (/^\d$/.test(e.data) && !before.includes("^") && /[a-zA-Z)]$/.test(before)) {
+      e.preventDefault();
+      const after = input.value.slice(pos);
+      input.value = before + "^" + e.data + after;
+      const nextPos = pos + 2;
+      input.setSelectionRange(nextPos, nextPos);
+    }
+  });
+
+  function splitTopLevel(expr, sep) {
+    const parts = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < expr.length; i++) {
+      const ch = expr[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (depth === 0 && ch === sep) {
+        parts.push(expr.slice(start, i));
+        start = i + 1;
+      }
+    }
+    parts.push(expr.slice(start));
+    return parts;
+  }
+
+  function stripOuterParens(s) {
+    s = s.trim();
+    while (s.startsWith("(") && s.endsWith(")")) {
+      let depth = 0, valid = true;
+      for (let i = 0; i < s.length; i++) {
+        if (s[i] === "(") depth++;
+        else if (s[i] === ")") depth--;
+        if (depth === 0 && i < s.length - 1) { valid = false; break; }
+      }
+      if (!valid) break;
+      s = s.slice(1, -1).trim();
+    }
+    return s;
+  }
+
+  function splitFactors(expr) {
+    const s = stripOuterParens(expr);
+    const factors = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (depth === 0 && ch === "*") {
+        factors.push(s.slice(start, i));
+        start = i + 1;
+      }
+    }
+    factors.push(s.slice(start));
+    return factors;
+  }
+
+  function normalizeForEngine(raw) {
+    let s = raw
       .trim()
       .replace(/−/g, "-")
       .replace(/×/g, "*")
       .replace(/÷/g, "/")
-      .replace(/(\d)\s*([a-zA-Z(])/g, "$1*$2")
-      .replace(/\)\s*\(/g, ")*(")
-      .replace(/([a-zA-Z])\s*\(/g, "$1*(")
-      .replace(/\)\s*([a-zA-Z])/g, ")*$1");
+      .replace(/\s+/g, "");
+    // Explicit * between number and variable/paren
+    s = s.replace(/(\d)([a-zA-Z(])/g, "$1*$2");
+    // Explicit * between ) and ( or variable/number
+    s = s.replace(/\)\(/g, ")*(").replace(/\)([a-zA-Z0-9])/g, ")*$1");
+    // Explicit * between single-letter vars inside monomials (e.g. a^3b^2 -> a^3*b^2, ab -> a*b)
+    let prev;
+    do {
+      prev = s;
+      s = s.replace(/([a-zA-Z](?:\^\d+)?)([a-zA-Z])/g, "$1*$2");
+    } while (s !== prev);
+    return s;
   }
 
-  function gcd(a, b) {
-    a = Math.abs(a); b = Math.abs(b);
-    while (b) [a, b] = [b, a % b];
-    return a || 1;
-  }
+  function parseMonomial(termStr) {
+    let s = stripOuterParens(termStr);
+    let sign = 1;
+    if (s.startsWith("+")) s = s.slice(1);
+    else if (s.startsWith("-")) { sign = -1; s = s.slice(1); }
 
-  function fallbackReduce(expr, op) {
-    const s = normalizeMath(expr).replace(/\s+/g, "");
-    const slash = s.indexOf("/");
-    if (slash !== -1 && op === "simplify") {
-      const num = s.slice(0, slash).replace(/^\((.*)\)$/, "$1");
-      const den = s.slice(slash + 1).replace(/^\((.*)\)$/, "$1");
-      const mDen = den.match(/^(\d+)\*x\+(\d+)\*x\^2$/i);
-      const mNum = num.match(/^x\+(\d+)$/i);
-      if (mDen && mNum) {
-        const a = +mDen[1], b = +mDen[2], c = +mNum[1];
-        const g = gcd(a, b);
-        if (a / g === c && b / g === 1) {
-          return `Factored: (x + ${c}) / (${g}x(x + ${c}))\nReduced: 1 / (${g}x)`;
-        }
+    const factors = splitFactors(s);
+    let coeff = sign;
+    const vars = new Map();
+
+    for (const f of factors) {
+      if (!f) continue;
+      const cleanF = stripOuterParens(f);
+      if (/^\d+(?:\.\d+)?$/.test(cleanF)) {
+        coeff *= Number(cleanF);
+      } else {
+        const m = cleanF.match(/^([a-zA-Z])(?:\^(\d+))?$/);
+        if (!m) return null;
+        const v = m[1];
+        const p = m[2] ? Number(m[2]) : 1;
+        vars.set(v, (vars.get(v) || 0) + p);
       }
     }
-    return `Offline fallback could not parse: ${expr}`;
+    return { coeff, vars };
+  }
+
+  function polyAdd(a, b) {
+    const out = [...a, ...b];
+    const map = new Map();
+    for (const term of out) {
+      const key = [...term.vars.entries()]
+        .filter(([, p]) => p !== 0)
+        .sort((x, y) => x[0].localeCompare(y[0]))
+        .map(([v, p]) => `${v}^${p}`)
+        .join("*");
+      const prev = map.get(key) || { coeff: 0, vars: term.vars };
+      prev.coeff += term.coeff;
+      map.set(key, prev);
+    }
+    return [...map.values()].filter(t => Math.abs(t.coeff) > 1e-12);
+  }
+
+  function polyMul(a, b) {
+    const out = [];
+    for (const t1 of a) {
+      for (const t2 of b) {
+        const vars = new Map(t1.vars);
+        for (const [v, p] of t2.vars.entries()) {
+          vars.set(v, (vars.get(v) || 0) + p);
+        }
+        out.push({ coeff: t1.coeff * t2.coeff, vars });
+      }
+    }
+    return polyAdd(out, []);
+  }
+
+  function evalPoly(expr) {
+    const s = stripOuterParens(normalizeForEngine(expr));
+    if (s.includes("/")) return null; // let rational reducer handle division
+
+    // Split top-level + / - into additive chunks
+    const chunks = [];
+    let depth = 0, start = 0;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (ch === "(") depth++;
+      else if (ch === ")") depth--;
+      else if (depth === 0 && (ch === "+" || ch === "-") && i > start) {
+        chunks.push(s.slice(start, i));
+        start = i;
+      }
+    }
+    chunks.push(s.slice(start));
+
+    // Check if it's a product of parenthesized factors like (A)(B)
+    const prodFactors = splitFactors(s);
+    if (prodFactors.length > 1) {
+      let acc = [{ coeff: 1, vars: new Map() }];
+      for (const pf of prodFactors) {
+        const sub = evalPoly(pf);
+        if (!sub) return null;
+        acc = polyMul(acc, sub);
+      }
+      return acc;
+    }
+
+    if (chunks.length > 1) {
+      let acc = [];
+      for (const ch of chunks) {
+        const sub = evalPoly(ch);
+        if (!sub) return null;
+        acc = polyAdd(acc, sub);
+      }
+      return acc;
+    }
+
+    const mono = parseMonomial(s);
+    return mono ? [mono] : null;
+  }
+
+  function formatPoly(terms) {
+    if (!terms || !terms.length) return "0";
+    return terms.map((t, idx) => {
+      const absC = Math.abs(t.coeff);
+      const sign = t.coeff < 0 ? " - " : (idx === 0 ? "" : " + ");
+      const vars = [...t.vars.entries()]
+        .filter(([, p]) => p !== 0)
+        .sort((a, b) => a[0].localeCompare(b[0]));
+      const varStr = vars.map(([v, p]) => p === 1 ? v : `${v}^${p}`).join("");
+      const cStr = (absC === 1 && varStr) ? "" : String(Number(absC.toFixed(6)));
+      return `${sign}${cStr}${varStr}`;
+    }).join("");
   }
 
   function solveAlgebra(raw, op) {
-    const cleaned = normalizeMath(raw);
+    const cleaned = raw.trim();
     if (!cleaned) return "";
 
+    const poly = evalPoly(cleaned);
+    if (poly) {
+      const formatted = formatPoly(poly);
+      if (op === "expand") return `Expanded: ${formatted}`;
+      if (op === "simplify") return `Simplified: ${formatted}`;
+    }
+
+    const engineExpr = normalizeForEngine(cleaned);
     if (typeof window.nerdamer === "function") {
       try {
-        const lines = [];
-        if (op === "expand") {
-          lines.push(`Expanded: ${window.nerdamer(`expand(${cleaned})`).text()}`);
-        } else if (op === "factor") {
-          lines.push(`Factored: ${window.nerdamer(`factor(${cleaned})`).text()}`);
-        } else {
-          const simp = window.nerdamer(`simplify(${cleaned})`).text();
-          lines.push(`Simplified: ${simp}`);
-          try {
-            const exp = window.nerdamer(`expand(${cleaned})`).text();
-            if (exp !== simp) lines.push(`Expanded: ${exp}`);
-          } catch (_) {}
-          try {
-            const fac = window.nerdamer(`factor(${cleaned})`).text();
-            if (fac !== simp && fac !== lines[0].replace("Simplified: ", "")) {
-              lines.push(`Factored: ${fac}`);
-            }
-          } catch (_) {}
-        }
+        if (op === "expand") return `Expanded: ${window.nerdamer(`expand(${engineExpr})`).text()}`;
+        if (op === "factor") return `Factored: ${window.nerdamer(`factor(${engineExpr})`).text()}`;
+        const simp = window.nerdamer(`simplify(${engineExpr})`).text();
+        const lines = [`Simplified: ${simp}`];
+        try {
+          const fac = window.nerdamer(`factor(${engineExpr})`).text();
+          if (fac && fac !== simp) lines.push(`Factored: ${fac}`);
+        } catch (_) {}
         return lines.join("\n");
       } catch (err) {
         return `Could not evaluate (${err.message || "syntax error"})`;
       }
     }
-
-    return fallbackReduce(raw, op);
+    return `Could not evaluate: ${cleaned}`;
   }
 
   function showMode(mode) {
@@ -775,33 +968,26 @@
     });
   }
 
+  function runSolve() {
+    if (!input || !out) return;
+    out.textContent = solveAlgebra(input.value || "", opSelect?.value || "simplify");
+  }
+
   document.addEventListener("click", (e) => {
     const sample = e.target.closest(".alg-sample");
     if (sample) {
-      const input = document.getElementById("algebra-input");
       if (input) {
         input.value = sample.dataset.expr || "";
         runSolve();
       }
       return;
     }
-
     const btn = e.target.closest("[data-mode], button");
-    if (!btn) return;
+    if (!btn || btn.id === "algebra-exp-toggle") return;
     const label = (btn.dataset.mode || btn.textContent || "").trim().toLowerCase();
     if (label === "algebra" || label.includes("algebra")) showMode("algebra");
     else if (label.includes("sin") || label.includes("cosine")) showMode("trig");
   });
-
-  const runBtn = document.getElementById("algebra-run");
-  const input = document.getElementById("algebra-input");
-  const opSelect = document.getElementById("algebra-op");
-  const out = document.getElementById("algebra-result");
-
-  function runSolve() {
-    if (!input || !out) return;
-    out.textContent = solveAlgebra(input.value || "", opSelect?.value || "simplify");
-  }
 
   runBtn?.addEventListener("click", runSolve);
   opSelect?.addEventListener("change", runSolve);
