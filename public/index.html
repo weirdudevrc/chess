@@ -3,18 +3,17 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Multiplayer Chess</title>
+  <title>Trig & Triangle Solver</title>
   <style>
     :root {
-      --bg: #121417;
-      --panel: #1b1f24;
-      --border: #2d333b;
-      --text: #e6edf3;
-      --muted: #9da7b3;
-      --accent: #3b82f6;
-      --light-sq: #ebecd0;
-      --dark-sq: #779556;
-      --select: rgba(255, 255, 50, 0.55);
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #0b1220;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+      --ok: #4ade80;
     }
     * { box-sizing: border-box; }
     body {
@@ -22,408 +21,368 @@
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding: 16px;
+      min-height: 100vh;
     }
-    .layout {
-      max-width: 1080px;
+    /* Invisible top-right trigger (64x64px) */
+    #secret-hotspot {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 64px;
+      height: 64px;
+      z-index: 9999;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: default;
+    }
+    .wrap {
+      max-width: 980px;
       margin: 0 auto;
-      display: grid;
-      grid-template-columns: 1fr 370px;
-      gap: 16px;
+      padding: 28px 18px 60px;
     }
-    @media (max-width: 860px) {
-      .layout { grid-template-columns: 1fr; }
+    h1 { margin: 0 0 6px; font-size: 1.6rem; }
+    .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 18px;
+      align-items: center;
+    }
+    button, input, select {
+      font: inherit;
+      color: var(--text);
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 12px;
+    }
+    button { cursor: pointer; }
+    button.active {
+      background: var(--accent);
+      color: #06121f;
+      border-color: var(--accent);
+      font-weight: 600;
     }
     .card {
       background: var(--panel);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
     }
-    .topbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
-      align-items: center;
-    }
-    input, button {
-      background: #0d1117;
-      color: var(--text);
-      border: 1px solid var(--border);
+    .eq-box {
+      background: var(--panel-2);
+      border-left: 3px solid var(--accent);
+      padding: 10px 14px;
       border-radius: 6px;
-      padding: 8px 10px;
-      font-size: 14px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.92rem;
+      margin-bottom: 16px;
+      line-height: 1.6;
     }
-    button {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    button.secondary {
-      background: #262c36;
-      border-color: var(--border);
-    }
-    .status {
-      font-size: 13px;
-      color: var(--muted);
-      margin-bottom: 10px;
-    }
-    .board {
-      width: 100%;
-      max-width: 520px;
-      aspect-ratio: 1 / 1;
+    .grid {
       display: grid;
-      grid-template-columns: repeat(8, 1fr);
-      grid-template-rows: repeat(8, 1fr);
-      border: 2px solid var(--border);
-      border-radius: 6px;
-      overflow: hidden;
-      user-select: none;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
     }
-    .sq {
+    label {
       display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: clamp(28px, 5.5vw, 48px);
-      cursor: pointer;
-      position: relative;
-    }
-    .sq.light { background: var(--light-sq); color: #111; }
-    .sq.dark { background: var(--dark-sq); color: #111; }
-    .sq.selected { box-shadow: inset 0 0 0 4px var(--select); }
-
-    .tabs {
-      display: flex;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-    .tab {
-      flex: 1;
-      background: #262c36;
-      border: 1px solid var(--border);
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.85rem;
       color: var(--muted);
     }
-    .tab.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
+    input.auto-filled {
+      border-color: var(--ok);
+      color: var(--ok);
     }
-    .room-bar {
-      display: none;
-      gap: 6px;
-      margin-bottom: 10px;
-    }
-    .room-bar.visible {
-      display: flex;
-    }
-    .room-bar input { flex: 1; }
-    .messages {
-      height: 360px;
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .hidden { display: none !important; }
+    .chat-log {
+      height: 220px;
       overflow-y: auto;
-      background: #0d1117;
+      background: var(--panel-2);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      margin-bottom: 10px;
-      font-size: 14px;
+      margin-bottom: 8px;
+      font-size: 0.9rem;
     }
-    .msg .sender { font-weight: 700; margin-right: 6px; }
-    .msg.system { color: var(--muted); font-style: italic; }
-    .chat-form {
-      display: flex;
-      gap: 6px;
+    .chat-msg { margin-bottom: 6px; }
+    .chat-msg span { color: var(--accent); font-weight: 600; }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 48px);
+      grid-template-rows: repeat(8, 48px);
+      border: 2px solid var(--border);
+      width: fit-content;
     }
-    .chat-form input { flex: 1; }
+    .sq {
+      width: 48px; height: 48px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 28px; user-select: none; cursor: pointer;
+    }
+    .sq.light { background: #cbd5e1; color: #0f172a; }
+    .sq.dark  { background: #475569; color: #f8fafc; }
+    .sq.sel   { outline: 3px solid #facc15; outline-offset: -3px; }
+    .chess-layout {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 760px) {
+      .chess-layout { grid-template-columns: 1fr; }
+    }
   </style>
 </head>
 <body>
-  <div class="layout">
-    <div class="card">
-      <div class="topbar">
-        <input id="nickInput" placeholder="Nickname" maxlength="24" style="width:130px" />
-        <button id="setNickBtn" class="secondary">Set Name</button>
-        <input id="gameInput" placeholder="Chess Game Code" maxlength="32" style="width:165px" />
-        <button id="joinGameBtn">Join Game</button>
-        <button id="resetBoardBtn" class="secondary">Reset Board</button>
-      </div>
-      <div id="status" class="status">Enter a Chess Game Code to play. Chat tabs work independently!</div>
-      <div id="board" class="board"></div>
+  <!-- Click top-right corner to toggle between Calculator and Chess/Chat without changing URL -->
+  <button id="secret-hotspot" type="button" aria-label="Toggle workspace"></button>
+
+  <!-- CALCULATOR VIEW -->
+  <main id="calc-view" class="wrap">
+    <h1>Trigonometry & Triangle Auto-Solver</h1>
+    <p class="sub">Enter any known values—missing fields auto-fill using SOH-CAH-TOA, Law of Sines, and Law of Cosines. Green values are computed.</p>
+
+    <div class="toolbar">
+      <button class="tab-btn active" data-tab="soh">sin / cos / tan</button>
+      <button class="tab-btn" data-tab="sine">Sine Rule</button>
+      <button class="tab-btn" data-tab="cosine">Cosine Rule</button>
+      <select id="angle-unit" title="Angle unit">
+        <option value="deg" selected>Degrees (°)</option>
+        <option value="rad">Radians (rad)</option>
+      </select>
+      <button id="clear-calc" type="button">Clear</button>
     </div>
 
-    <div class="card">
-      <div class="tabs">
-        <button class="tab active" data-tab="global">General</button>
-        <button class="tab" data-tab="opponent">Opponent</button>
-        <button class="tab" data-tab="room">Private Room</button>
+    <!-- SOH CAH TOA -->
+    <section id="tab-soh" class="card">
+      <div class="eq-box">
+        sin(θ) = opposite / hypotenuse &nbsp;|&nbsp;
+        cos(θ) = adjacent / hypotenuse &nbsp;|&nbsp;
+        tan(θ) = opposite / adjacent
       </div>
-
-      <!-- Dedicated Private Chat Room bar (only shows when Private Room tab is selected) -->
-      <div id="roomBar" class="room-bar">
-        <input id="chatRoomInput" placeholder="Enter secret room name..." maxlength="32" />
-        <button id="joinChatRoomBtn" class="secondary">Join</button>
+      <div class="grid">
+        <label>Angle θ (opposite to a) <input data-soh="theta" type="number" step="any" /></label>
+        <label>Opposite (a) <input data-soh="opp" type="number" step="any" /></label>
+        <label>Adjacent (b) <input data-soh="adj" type="number" step="any" /></label>
+        <label>Hypotenuse (c) <input data-soh="hyp" type="number" step="any" /></label>
       </div>
+      <div id="soh-status" class="sub" style="margin-top:10px;"></div>
+    </section>
 
-      <div id="messages" class="messages"></div>
-      <form id="chatForm" class="chat-form">
-        <input id="chatInput" placeholder="Message General chat..." autocomplete="off" />
-        <button type="submit">Send</button>
-      </form>
+    <!-- LAW OF SINES -->
+    <section id="tab-sine" class="card hidden">
+      <div class="eq-box">
+        a / sin(A) = b / sin(B) = c / sin(C) &nbsp;|&nbsp; A + B + C = 180° (π rad)
+      </div>
+      <div class="grid">
+        <label>Side a <input data-tri="a" type="number" step="any" /></label>
+        <label>Side b <input data-tri="b" type="number" step="any" /></label>
+        <label>Side c <input data-tri="c" type="number" step="any" /></label>
+        <label>Angle A <input data-tri="A" type="number" step="any" /></label>
+        <label>Angle B <input data-tri="B" type="number" step="any" /></label>
+        <label>Angle C <input data-tri="C" type="number" step="any" /></label>
+      </div>
+      <div id="sine-status" class="sub" style="margin-top:10px;"></div>
+    </section>
+
+    <!-- LAW OF COSINES -->
+    <section id="tab-cosine" class="card hidden">
+      <div class="eq-box">
+        c² = a² + b² − 2ab·cos(C) &nbsp;|&nbsp; cos(C) = (a² + b² − c²) / (2ab)
+      </div>
+      <div class="grid">
+        <label>Side a <input data-cos="a" type="number" step="any" /></label>
+        <label>Side b <input data-cos="b" type="number" step="any" /></label>
+        <label>Side c <input data-cos="c" type="number" step="any" /></label>
+        <label>Angle A <input data-cos="A" type="number" step="any" /></label>
+        <label>Angle B <input data-cos="B" type="number" step="any" /></label>
+        <label>Angle C <input data-cos="C" type="number" step="any" /></label>
+      </div>
+      <div id="cosine-status" class="sub" style="margin-top:10px;"></div>
+    </section>
+  </main>
+
+  <!-- CHESS + SEPARATED CHAT VIEW -->
+  <main id="chess-view" class="wrap hidden">
+    <div class="toolbar">
+      <h1 style="margin:0; margin-right:auto;">Chess & Channels</h1>
+      <input id="username" placeholder="Nickname" value="Player" />
+      <button id="back-to-calc" type="button">Back to Calculator</button>
     </div>
-  </div>
+
+    <div class="chess-layout">
+      <section class="card">
+        <div class="row" style="margin-top:0; margin-bottom:10px;">
+          <input id="game-room" placeholder="Game room code" value="match-1" />
+          <button id="join-game" type="button">Join Game</button>
+        </div>
+        <div id="board" class="board"></div>
+        <div id="game-status" class="sub" style="margin-top:10px;">Not in a game room.</div>
+      </section>
+
+      <div>
+        <section class="card">
+          <h3 style="margin:0 0 8px;">Opponent Chat</h3>
+          <div id="game-chat-log" class="chat-log"></div>
+          <div class="row" style="margin-top:0;">
+            <input id="game-chat-input" style="flex:1;" placeholder="Message opponent..." />
+            <button id="game-chat-send" type="button">Send</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 style="margin:0 0 8px;">Private Room Chat</h3>
+          <div class="row" style="margin-top:0; margin-bottom:8px;">
+            <input id="priv-room" placeholder="Private room name" value="squad" />
+            <button id="join-priv" type="button">Join Room</button>
+          </div>
+          <div id="priv-chat-log" class="chat-log" style="height:130px;"></div>
+          <div class="row" style="margin-top:0;">
+            <input id="priv-chat-input" style="flex:1;" placeholder="Message private room..." />
+            <button id="priv-chat-send" type="button">Send</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h3 style="margin:0 0 8px;">General Chat</h3>
+          <div id="gen-chat-log" class="chat-log" style="height:130px;"></div>
+          <div class="row" style="margin-top:0;">
+            <input id="gen-chat-input" style="flex:1;" placeholder="Message everyone..." />
+            <button id="gen-chat-send" type="button">Send</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    const socket = io();
+    // --- View toggle (URL stays untouched) ---
+    const calcView = document.getElementById('calc-view');
+    const chessView = document.getElementById('chess-view');
+    function toggleView() {
+      calcView.classList.toggle('hidden');
+      chessView.classList.toggle('hidden');
+    }
+    document.getElementById('secret-hotspot').addEventListener('click', toggleView);
+    document.getElementById('back-to-calc').addEventListener('click', toggleView);
 
-    const GLYPHS = {
-      K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
-      k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
-    };
+    // --- Tabs & angle units ---
+    const unitSelect = document.getElementById('angle-unit');
+    const toRad = (v) => unitSelect.value === 'deg' ? (v * Math.PI) / 180 : v;
+    const fromRad = (v) => unitSelect.value === 'deg' ? (v * 180) / Math.PI : v;
+    const roundNice = (v) => Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : NaN;
 
-    const START_ROWS = [
-      ["r","n","b","q","k","b","n","r"],
-      ["p","p","p","p","p","p","p","p"],
-      ["","","","","","","",""],
-      ["","","","","","","",""],
-      ["","","","","","","",""],
-      ["","","","","","","",""],
-      ["P","P","P","P","P","P","P","P"],
-      ["R","N","B","Q","K","B","N","R"],
-    ];
-
-    let boardState = START_ROWS.map(r => [...r]);
-    let selected = null;
-    let myColor = null;
-    let currentGame = null;
-    let currentChatRoom = null;
-    let activeTab = "global";
-
-    const logs = { global: [], opponent: [], room: [] };
-
-    const boardEl = document.getElementById("board");
-    const statusEl = document.getElementById("status");
-    const messagesEl = document.getElementById("messages");
-    const chatInputEl = document.getElementById("chatInput");
-    const roomBarEl = document.getElementById("roomBar");
-
-    function fenToBoard(fen) {
-      const placement = fen.split(" ")[0];
-      return placement.split("/").map(row => {
-        const out = [];
-        for (const ch of row) {
-          if (/[1-8]/.test(ch)) {
-            for (let i = 0; i < Number(ch); i++) out.push("");
-          } else {
-            out.push(ch);
-          }
-        }
-        return out;
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        ['soh', 'sine', 'cosine'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== btn.dataset.tab);
+        });
       });
+    });
+
+    // --- SOH-CAH-TOA auto-solver ---
+    const sohInputs = Object.fromEntries(
+      [...document.querySelectorAll('[data-soh]')].map(el => [el.dataset.soh, el])
+    );
+    const manualSoh = new Set();
+
+    function setField(el, val, isComputed) {
+      if (!Number.isFinite(val) || val <= 0) return;
+      el.value = String(roundNice(val));
+      el.classList.toggle('auto-filled', isComputed);
     }
 
-    function boardToFenPlacement(grid) {
-      return grid.map(row => {
-        let out = "", empty = 0;
-        for (const cell of row) {
-          if (!cell) empty++;
-          else {
-            if (empty) { out += empty; empty = 0; }
-            out += cell;
-          }
-        }
-        if (empty) out += empty;
-        return out;
-      }).join("/");
-    }
-
-    function renderBoard() {
-      boardEl.innerHTML = "";
-      const flip = myColor === "black";
-      for (let vr = 0; vr < 8; vr++) {
-        for (let vc = 0; vc < 8; vc++) {
-          const r = flip ? 7 - vr : vr;
-          const c = flip ? 7 - vc : vc;
-          const sq = document.createElement("div");
-          sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
-          if (selected && selected.r === r && selected.c === c) {
-            sq.classList.add("selected");
-          }
-          const piece = boardState[r][c];
-          if (piece) sq.textContent = GLYPHS[piece] || "";
-          sq.addEventListener("click", () => handleSquareClick(r, c));
-          boardEl.appendChild(sq);
-        }
-      }
-    }
-
-    function handleSquareClick(r, c) {
-      if (!currentGame) {
-        statusEl.textContent = "Join a Chess Game Code first to move pieces.";
-        return;
-      }
-      const piece = boardState[r][c];
-      if (!selected) {
-        if (!piece) return;
-        selected = { r, c };
-        renderBoard();
-        return;
-      }
-      if (selected.r === r && selected.c === c) {
-        selected = null;
-        renderBoard();
-        return;
-      }
-      const moving = boardState[selected.r][selected.c];
-      boardState[r][c] = moving;
-      boardState[selected.r][selected.c] = "";
-      const movePayload = {
-        from: selected,
-        to: { r, c },
-        fen: `${boardToFenPlacement(boardState)} w - - 0 1`,
+    function solveSoh() {
+      const read = (k) => {
+        const v = parseFloat(sohInputs[k].value);
+        return Number.isFinite(v) && v > 0 ? v : null;
       };
-      selected = null;
-      renderBoard();
-      socket.emit("chess:move", movePayload);
-    }
+      let theta = read('theta'), opp = read('opp'), adj = read('adj'), hyp = read('hyp');
 
-    function renderMessages() {
-      messagesEl.innerHTML = "";
-      for (const item of logs[activeTab]) {
-        const div = document.createElement("div");
-        div.className = `msg ${item.system ? "system" : ""}`;
-        if (item.system) {
-          div.textContent = item.text;
-        } else {
-          div.innerHTML = `<span class="sender">${escapeHtml(item.sender)}:</span>${escapeHtml(item.text)}`;
+      // Clear previous computed highlights
+      Object.entries(sohInputs).forEach(([k, el]) => {
+        if (!manualSoh.has(k)) { el.value = ''; el.classList.remove('auto-filled'); }
+      });
+
+      if (opp && hyp && opp < hyp) {
+        if (!manualSoh.has('adj')) adj = Math.sqrt(hyp * hyp - opp * opp);
+        if (!manualSoh.has('theta')) theta = fromRad(Math.asin(opp / hyp));
+      } else if (adj && hyp && adj < hyp) {
+        if (!manualSoh.has('opp')) opp = Math.sqrt(hyp * hyp - adj * adj);
+        if (!manualSoh.has('theta')) theta = fromRad(Math.acos(adj / hyp));
+      } else if (opp && adj) {
+        if (!manualSoh.has('hyp')) hyp = Math.hypot(opp, adj);
+        if (!manualSoh.has('theta')) theta = fromRad(Math.atan2(opp, adj));
+      } else if (theta) {
+        const r = toRad(theta);
+        const s = Math.sin(r), c = Math.cos(r), t = Math.tan(r);
+        if (hyp && s > 0) {
+          if (!manualSoh.has('opp')) opp = hyp * s;
+          if (!manualSoh.has('adj')) adj = hyp * c;
+        } else if (opp && s > 0) {
+          if (!manualSoh.has('hyp')) hyp = opp / s;
+          if (t !== 0 && !manualSoh.has('adj')) adj = opp / t;
+        } else if (adj && c > 0) {
+          if (!manualSoh.has('hyp')) hyp = adj / c;
+          if (!manualSoh.has('opp')) opp = adj * t;
         }
-        messagesEl.appendChild(div);
       }
-      messagesEl.scrollTop = messagesEl.scrollHeight;
-    }
 
-    function pushLog(channel, entry) {
-      if (!logs[channel]) return;
-      logs[channel].push(entry);
-      if (channel === activeTab) renderMessages();
-    }
+      if (theta && !manualSoh.has('theta')) setField(sohInputs.theta, theta, true);
+      if (opp && !manualSoh.has('opp')) setField(sohInputs.opp, opp, true);
+      if (adj && !manualSoh.has('adj')) setField(sohInputs.adj, adj, true);
+      if (hyp && !manualSoh.has('hyp')) setField(sohInputs.hyp, hyp, true);
 
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;");
-    }
-
-    function updatePlaceholder() {
-      if (activeTab === "global") {
-        chatInputEl.placeholder = "Message General chat...";
-      } else if (activeTab === "opponent") {
-        chatInputEl.placeholder = currentGame
-          ? `Message opponent in game "${currentGame}"...`
-          : "Join a Chess Game Code to chat with opponent...";
-      } else if (activeTab === "room") {
-        chatInputEl.placeholder = currentChatRoom
-          ? `Message #${currentChatRoom}...`
-          : "Join a secret room above first...";
+      const status = document.getElementById('soh-status');
+      if (theta) {
+        const r = toRad(theta);
+        status.textContent = `sin=${roundNice(Math.sin(r))} | cos=${roundNice(Math.cos(r))} | tan=${roundNice(Math.tan(r))}`;
+      } else {
+        status.textContent = '';
       }
     }
 
-    document.querySelectorAll(".tab").forEach(btn => {
-      btn.addEventListener("click", () => {
-        activeTab = btn.dataset.tab;
-        document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b === btn));
-        roomBarEl.classList.toggle("visible", activeTab === "room");
-        updatePlaceholder();
-        renderMessages();
+    Object.entries(sohInputs).forEach(([k, el]) => {
+      el.addEventListener('input', () => {
+        if (el.value.trim() === '') manualSoh.delete(k);
+        else { manualSoh.add(k); el.classList.remove('auto-filled'); }
+        solveSoh();
       });
     });
 
-    document.getElementById("setNickBtn").addEventListener("click", () => {
-      const val = document.getElementById("nickInput").value.trim();
-      if (val) socket.emit("profile:set", val);
-    });
+    // --- Shared Triangle Solver (Law of Sines + Law of Cosines) ---
+    function solveTriangleGroup(attrName, statusId) {
+      const inputs = Object.fromEntries(
+        [...document.querySelectorAll(`[${attrName}]`)].map(el => [el.getAttribute(attrName), el])
+      );
+      const manual = new Set();
 
-    document.getElementById("joinGameBtn").addEventListener("click", () => {
-      const gameId = document.getElementById("gameInput").value.trim();
-      if (gameId) socket.emit("game:join", gameId);
-    });
+      function run() {
+        const sumAng = unitSelect.value === 'deg' ? 180 : Math.PI;
+        const d = {};
+        ['a', 'b', 'c', 'A', 'B', 'C'].forEach(k => {
+          const v = parseFloat(inputs[k].value);
+          d[k] = Number.isFinite(v) && v > 0 ? v : null;
+          if (!manual.has(k)) { inputs[k].value = ''; inputs[k].classList.remove('auto-filled'); }
+        });
 
-    document.getElementById("joinChatRoomBtn").addEventListener("click", () => {
-      const roomName = document.getElementById("chatRoomInput").value.trim();
-      if (roomName) socket.emit("chatroom:join", roomName);
-    });
+        for (let pass = 0; pass < 6; pass++) {
+          // Angle sum
+          const angKeys = ['A', 'B', 'C'];
+          const knownAngs = angKeys.filter(k => d[k] != null);
+          if (knownAngs.length === 2) {
+            const missing = angKeys.find(k => d[k] == null);
+            const rem = sumAng - (d[knownAngs[0]] + d[knownAngs[1]]);
+            if (rem > 0) d[missing] = rem;
+          }
 
-    document.getElementById("resetBoardBtn").addEventListener("click", () => {
-      boardState = START_ROWS.map(r => [...r]);
-      selected = null;
-      renderBoard();
-      socket.emit("chess:reset");
-    });
-
-    document.getElementById("chatForm").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const text = chatInputEl.value.trim();
-      if (!text) return;
-      if (activeTab === "global") socket.emit("chat:global", text);
-      if (activeTab === "opponent") socket.emit("chat:opponent", text);
-      if (activeTab === "room") socket.emit("chat:room", text);
-      chatInputEl.value = "";
-    });
-
-    socket.on("chat:history", (data) => {
-      if (data.system) pushLog(data.channel, { system: true, text: data.system });
-    });
-
-    socket.on("profile:updated", ({ nickname }) => {
-      pushLog(activeTab, { system: true, text: `Your nickname is now ${nickname}.` });
-    });
-
-    socket.on("game:error", (msg) => {
-      statusEl.textContent = msg;
-    });
-
-    socket.on("game:joined", ({ gameId, color, fen, playerCount }) => {
-      currentGame = gameId;
-      myColor = color;
-      boardState = fenToBoard(fen);
-      selected = null;
-      renderBoard();
-      updatePlaceholder();
-      statusEl.textContent = `Game "${gameId}" · You are ${color} (${playerCount}/2 players)`;
-    });
-
-    socket.on("chatroom:joined", ({ roomName }) => {
-      currentChatRoom = roomName;
-      updatePlaceholder();
-    });
-
-    socket.on("chat:message", (msg) => {
-      pushLog(msg.channel, { sender: msg.sender, text: msg.text });
-    });
-
-    socket.on("chat:system", (msg) => {
-      pushLog(msg.channel, { system: true, text: msg.text });
-    });
-
-    socket.on("chess:move", (moveData) => {
-      if (moveData.fen) boardState = fenToBoard(moveData.fen);
-      renderBoard();
-    });
-
-    socket.on("chess:reset", ({ fen }) => {
-      boardState = fenToBoard(fen);
-      selected = null;
-      renderBoard();
-      pushLog("opponent", { system: true, text: "Board reset." });
-    });
-
-    renderBoard();
-  </script>
-</body>
-</html>
+          // Law of cosines: SAS -> side
+          const cos
