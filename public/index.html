@@ -666,17 +666,51 @@
 
 <div id="algebra-panel" class="solver-mode-panel" style="display:none;">
   <div class="formula-bar">
-    Algebra Solver (+, −, ×, ÷, expand, factor) — e.g. <code>2x+6x^2-3x^2</code>, <code>(7a^3b^2+9a^5b^4)(5ab^4-2ab)</code>
+    Algebra Solver (+, −, ×, ÷, expand, factor) — e.g. <code>2x + 6x<sup>2</sup> − 3x<sup>2</sup></code>, <code>(7a<sup>3</sup>b<sup>2</sup> + 9a<sup>5</sup>b<sup>4</sup>)(5ab<sup>4</sup> − 2ab)</code>
   </div>
+
+  <style>
+    #algebra-editor {
+      flex: 1;
+      min-width: 240px;
+      min-height: 38px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(0,0,0,0.25);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.5;
+      outline: none;
+      white-space: pre-wrap;
+    }
+    #algebra-editor:focus {
+      border-color: #4f7cff;
+    }
+    #algebra-editor sup,
+    #algebra-result sup,
+    .formula-bar sup {
+      font-size: 0.72em;
+      line-height: 0;
+      position: relative;
+      vertical-align: baseline;
+      top: -0.45em;
+    }
+    #algebra-exp-toggle[aria-pressed="true"] {
+      outline: 2px solid #4f7cff;
+      background: rgba(79, 124, 255, 0.2);
+    }
+  </style>
+
   <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
-    <input
-      id="algebra-input"
-      type="text"
-      placeholder="(7a^3b^2+9a^5b^4)(5ab^4-2ab)"
-      style="flex:1; min-width:220px; padding:8px 10px;"
-    />
+    <div
+      id="algebra-editor"
+      contenteditable="true"
+      role="textbox"
+      aria-label="Algebraic expression"
+      data-placeholder="(7a³b² + 9a⁵b⁴)(5ab⁴ − 2ab)"
+    ></div>
     <button id="algebra-exp-toggle" type="button" aria-pressed="false" style="padding:8px 10px;">
-      Exponent: OFF
+      x<sup>n</sup>: OFF
     </button>
     <select id="algebra-op" style="padding:8px 10px;">
       <option value="simplify" selected>Simplify / Reduce</option>
@@ -685,12 +719,14 @@
     </select>
     <button id="algebra-run" type="button">Solve</button>
   </div>
+
   <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
     <button type="button" class="alg-sample" data-expr="2x+6x^2-3x^2">Add/Sub</button>
     <button type="button" class="alg-sample" data-expr="(7a^3b^2+9a^5b^4)(5ab^4-2ab)">Monomial Product</button>
     <button type="button" class="alg-sample" data-expr="(x+2)/(4x+2x^2)">Divide / Reduce</button>
     <button type="button" class="alg-sample" data-expr="(x^2-4)/(x-2)">Difference of Squares</button>
   </div>
+
   <div id="algebra-result" style="margin-top:10px; font-family:monospace; white-space:pre-line;"></div>
 </div>
 
@@ -698,70 +734,133 @@
 <script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Algebra.min.js"></script>
 <script>
 (() => {
-  let exponentMode = false;
+  let expMode = false;
 
+  const editor = document.getElementById("algebra-editor");
   const expToggle = document.getElementById("algebra-exp-toggle");
-  const input = document.getElementById("algebra-input");
   const opSelect = document.getElementById("algebra-op");
   const runBtn = document.getElementById("algebra-run");
   const out = document.getElementById("algebra-result");
 
+  const SUP_MAP = { "⁰":"0","¹":"1","²":"2","³":"3","⁴":"4","⁵":"5","⁶":"6","⁷":"7","⁸":"8","⁹":"9","⁻":"-","⁺":"+" };
+
+  function escapeHtml(s) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  // Convert plain math with ^ into <sup> HTML for display
+  function toSupHtml(expr) {
+    const normalized = String(expr)
+      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]/g, ch => SUP_MAP[ch] || ch)
+      .replace(/\*\*/g, "^");
+    let html = "";
+    let i = 0;
+    while (i < normalized.length) {
+      if (normalized[i] === "^") {
+        i++;
+        let exp = "";
+        if (normalized[i] === "(") {
+          let depth = 0;
+          while (i < normalized.length) {
+            const ch = normalized[i++];
+            if (ch === "(") depth++;
+            else if (ch === ")") { depth--; if (depth === 0) break; }
+            exp += ch;
+          }
+          exp = exp.replace(/^\(/, "");
+        } else {
+          while (i < normalized.length && /[0-9a-zA-Z.+\-]/.test(normalized[i])) {
+            exp += normalized[i++];
+          }
+        }
+        html += `<sup>${escapeHtml(exp)}</sup>`;
+      } else {
+        html += escapeHtml(normalized[i++]);
+      }
+    }
+    return html;
+  }
+
+  // Read <sup> tags back into canonical ^ notation for the solver
+  function readEditorExpr() {
+    if (!editor) return "";
+    const clone = editor.cloneNode(true);
+    clone.querySelectorAll("sup").forEach(sup => {
+      const inner = sup.textContent.trim();
+      sup.replaceWith(inner.length > 1 ? `^(${inner})` : `^${inner}`);
+    });
+    return clone.textContent
+      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]/g, ch => SUP_MAP[ch] || ch)
+      .trim();
+  }
+
+  function setEditorExpr(expr) {
+    if (!editor) return;
+    editor.innerHTML = toSupHtml(expr);
+  }
+
   function syncExpToggle() {
     if (!expToggle) return;
-    expToggle.textContent = exponentMode ? "Exponent: ON" : "Exponent: OFF";
-    expToggle.setAttribute("aria-pressed", String(exponentMode));
-    expToggle.style.outline = exponentMode ? "2px solid #4f7cff" : "";
+    expToggle.setAttribute("aria-pressed", String(expMode));
+    expToggle.innerHTML = expMode ? "x<sup>n</sup>: ON" : "x<sup>n</sup>: OFF";
+  }
+
+  function insertSupAtCaret(text = "") {
+    if (!editor) return;
+    editor.focus();
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const range = sel.getRangeAt(0);
+    range.deleteContents();
+
+    const sup = document.createElement("sup");
+    sup.textContent = text;
+    range.insertNode(sup);
+
+    // Put caret inside <sup> so the next characters are raised to top-right
+    const newRange = document.createRange();
+    newRange.setStart(sup, sup.childNodes.length);
+    newRange.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(newRange);
+  }
+
+  function exitSupToNormal() {
+    if (!editor) return;
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const node = sel.getRangeAt(0).startContainer;
+    const sup = node.nodeType === 1 ? node.closest("sup") : node.parentElement?.closest("sup");
+    if (!sup) return;
+
+    const after = document.createTextNode("");
+    sup.after(after);
+    const range = document.createRange();
+    range.setStart(after, 0);
+    range.collapse(true);
+    sel.removeAllRanges();
+    sel.addRange(range);
   }
 
   expToggle?.addEventListener("click", () => {
-    exponentMode = !exponentMode;
+    expMode = !expMode;
     syncExpToggle();
-    if (exponentMode && input) {
-      const pos = input.selectionStart ?? input.value.length;
-      const before = input.value.slice(0, pos);
-      const after = input.value.slice(pos);
-      if (before && !/[\^+\-*/(\s]$/.test(before)) {
-        input.value = before + "^" + after;
-        const nextPos = pos + 1;
-        input.setSelectionRange(nextPos, nextPos);
-      }
-      input.focus();
+    if (expMode) {
+      insertSupAtCaret("");
+    } else {
+      exitSupToNormal();
     }
   });
 
-  // When Exponent is ON, typing a digit right after ^ stays in the exponent;
-  // typing a letter, operator, or space turns Exponent back OFF automatically.
-  input?.addEventListener("beforeinput", (e) => {
-    if (!exponentMode || !e.data) return;
-    const pos = input.selectionStart ?? input.value.length;
-    const before = input.value.slice(0, pos);
-    if (/^[a-zA-Z+\-*/()]$/.test(e.data)) {
-      exponentMode = false;
-      syncExpToggle();
-    } else if (/^\d$/.test(e.data) && !before.includes("^") && /[a-zA-Z)]$/.test(before)) {
+  // Typing ^ automatically opens a real superscript box
+  editor?.addEventListener("beforeinput", (e) => {
+    if (e.data === "^") {
       e.preventDefault();
-      const after = input.value.slice(pos);
-      input.value = before + "^" + e.data + after;
-      const nextPos = pos + 2;
-      input.setSelectionRange(nextPos, nextPos);
+      expMode = true;
+      syncExpToggle();
+      insertSupAtCaret("");
     }
   });
-
-  function splitTopLevel(expr, sep) {
-    const parts = [];
-    let depth = 0, start = 0;
-    for (let i = 0; i < expr.length; i++) {
-      const ch = expr[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      else if (depth === 0 && ch === sep) {
-        parts.push(expr.slice(start, i));
-        start = i + 1;
-      }
-    }
-    parts.push(expr.slice(start));
-    return parts;
-  }
 
   function stripOuterParens(s) {
     s = s.trim();
@@ -802,11 +901,8 @@
       .replace(/×/g, "*")
       .replace(/÷/g, "/")
       .replace(/\s+/g, "");
-    // Explicit * between number and variable/paren
     s = s.replace(/(\d)([a-zA-Z(])/g, "$1*$2");
-    // Explicit * between ) and ( or variable/number
     s = s.replace(/\)\(/g, ")*(").replace(/\)([a-zA-Z0-9])/g, ")*$1");
-    // Explicit * between single-letter vars inside monomials (e.g. a^3b^2 -> a^3*b^2, ab -> a*b)
     let prev;
     do {
       prev = s;
@@ -833,18 +929,16 @@
       } else {
         const m = cleanF.match(/^([a-zA-Z])(?:\^(\d+))?$/);
         if (!m) return null;
-        const v = m[1];
         const p = m[2] ? Number(m[2]) : 1;
-        vars.set(v, (vars.get(v) || 0) + p);
+        vars.set(m[1], (vars.get(m[1]) || 0) + p);
       }
     }
     return { coeff, vars };
   }
 
   function polyAdd(a, b) {
-    const out = [...a, ...b];
     const map = new Map();
-    for (const term of out) {
+    for (const term of [...a, ...b]) {
       const key = [...term.vars.entries()]
         .filter(([, p]) => p !== 0)
         .sort((x, y) => x[0].localeCompare(y[0]))
@@ -873,9 +967,19 @@
 
   function evalPoly(expr) {
     const s = stripOuterParens(normalizeForEngine(expr));
-    if (s.includes("/")) return null; // let rational reducer handle division
+    if (s.includes("/")) return null;
 
-    // Split top-level + / - into additive chunks
+    const prodFactors = splitFactors(s);
+    if (prodFactors.length > 1) {
+      let acc = [{ coeff: 1, vars: new Map() }];
+      for (const pf of prodFactors) {
+        const sub = evalPoly(pf);
+        if (!sub) return null;
+        acc = polyMul(acc, sub);
+      }
+      return acc;
+    }
+
     const chunks = [];
     let depth = 0, start = 0;
     for (let i = 0; i < s.length; i++) {
@@ -888,18 +992,6 @@
       }
     }
     chunks.push(s.slice(start));
-
-    // Check if it's a product of parenthesized factors like (A)(B)
-    const prodFactors = splitFactors(s);
-    if (prodFactors.length > 1) {
-      let acc = [{ coeff: 1, vars: new Map() }];
-      for (const pf of prodFactors) {
-        const sub = evalPoly(pf);
-        if (!sub) return null;
-        acc = polyMul(acc, sub);
-      }
-      return acc;
-    }
 
     if (chunks.length > 1) {
       let acc = [];
@@ -915,7 +1007,7 @@
     return mono ? [mono] : null;
   }
 
-  function formatPoly(terms) {
+  function formatPolyCaret(terms) {
     if (!terms || !terms.length) return "0";
     return terms.map((t, idx) => {
       const absC = Math.abs(t.coeff);
@@ -935,28 +1027,28 @@
 
     const poly = evalPoly(cleaned);
     if (poly) {
-      const formatted = formatPoly(poly);
-      if (op === "expand") return `Expanded: ${formatted}`;
-      if (op === "simplify") return `Simplified: ${formatted}`;
+      const formatted = formatPolyCaret(poly);
+      if (op === "expand") return `Expanded: ${toSupHtml(formatted)}`;
+      if (op === "simplify") return `Simplified: ${toSupHtml(formatted)}`;
     }
 
     const engineExpr = normalizeForEngine(cleaned);
     if (typeof window.nerdamer === "function") {
       try {
-        if (op === "expand") return `Expanded: ${window.nerdamer(`expand(${engineExpr})`).text()}`;
-        if (op === "factor") return `Factored: ${window.nerdamer(`factor(${engineExpr})`).text()}`;
+        if (op === "expand") return `Expanded: ${toSupHtml(window.nerdamer(`expand(${engineExpr})`).text())}`;
+        if (op === "factor") return `Factored: ${toSupHtml(window.nerdamer(`factor(${engineExpr})`).text())}`;
         const simp = window.nerdamer(`simplify(${engineExpr})`).text();
-        const lines = [`Simplified: ${simp}`];
+        const lines = [`Simplified: ${toSupHtml(simp)}`];
         try {
           const fac = window.nerdamer(`factor(${engineExpr})`).text();
-          if (fac && fac !== simp) lines.push(`Factored: ${fac}`);
+          if (fac && fac !== simp) lines.push(`Factored: ${toSupHtml(fac)}`);
         } catch (_) {}
-        return lines.join("\n");
+        return lines.join("<br>");
       } catch (err) {
-        return `Could not evaluate (${err.message || "syntax error"})`;
+        return `Could not evaluate (${escapeHtml(err.message || "syntax error")})`;
       }
     }
-    return `Could not evaluate: ${cleaned}`;
+    return `Could not evaluate: ${escapeHtml(cleaned)}`;
   }
 
   function showMode(mode) {
@@ -969,17 +1061,15 @@
   }
 
   function runSolve() {
-    if (!input || !out) return;
-    out.textContent = solveAlgebra(input.value || "", opSelect?.value || "simplify");
+    if (!out) return;
+    out.innerHTML = solveAlgebra(readEditorExpr(), opSelect?.value || "simplify");
   }
 
   document.addEventListener("click", (e) => {
     const sample = e.target.closest(".alg-sample");
     if (sample) {
-      if (input) {
-        input.value = sample.dataset.expr || "";
-        runSolve();
-      }
+      setEditorExpr(sample.dataset.expr || "");
+      runSolve();
       return;
     }
     const btn = e.target.closest("[data-mode], button");
@@ -991,7 +1081,12 @@
 
   runBtn?.addEventListener("click", runSolve);
   opSelect?.addEventListener("change", runSolve);
-  input?.addEventListener("keydown", (e) => { if (e.key === "Enter") runSolve(); });
+  editor?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      runSolve();
+    }
+  });
 })();
 </script>
 
