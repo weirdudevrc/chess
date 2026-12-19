@@ -709,7 +709,7 @@
       aria-label="Algebraic expression"
       data-placeholder="(7a³b² + 9a⁵b⁴)(5ab⁴ − 2ab)"
     ></div>
-    <button id="algebra-exp-toggle" type="button" aria-pressed="false" style="padding:8px 10px;">
+    <button id="algebra-exp-toggle" type="button" aria-pressed="false" onmousedown="event.preventDefault()" style="padding:8px 10px;">
       x<sup>n</sup>: OFF
     </button>
     <select id="algebra-op" style="padding:8px 10px;">
@@ -789,7 +789,7 @@
       const inner = sup.textContent.trim();
       sup.replaceWith(inner.length > 1 ? `^(${inner})` : `^${inner}`);
     });
-    return clone.textContent
+    return clone.textContent.replace(/\u200B/g, "")
       .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]/g, ch => SUP_MAP[ch] || ch)
       .trim();
   }
@@ -842,13 +842,113 @@
     sel.addRange(range);
   }
 
-  expToggle?.addEventListener("click", () => {
+  function getActiveSup() {
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return null;
+    const node = sel.getRangeAt(0).startContainer;
+    const el = node.nodeType === 1 ? node : node.parentElement;
+    const sup = el?.closest?.("sup");
+    return sup && editor?.contains(sup) ? sup : null;
+  }
+
+  function ensureCaretInEditor() {
+    if (!editor) return null;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      const r = sel.getRangeAt(0);
+      if (editor.contains(r.startContainer)) return r;
+    }
+    const r = document.createRange();
+    r.selectNodeContents(editor);
+    r.collapse(false);
+    sel?.removeAllRanges();
+    sel?.addRange(r);
+    return r;
+  }
+
+  function insertSupAtCaret(text = "") {
+    if (!editor) return;
+    editor.focus();
+    const existing = getActiveSup();
+    if (existing) {
+      if (text) existing.textContent += text;
+      return;
+    }
+    const range = ensureCaretInEditor();
+    if (!range) return;
+    range.deleteContents();
+
+    const sup = document.createElement("sup");
+    sup.dataset.exp = "1";
+    sup.textContent = text || "\u200B";
+    range.insertNode(sup);
+
+    const caretRange = document.createRange();
+    if (sup.firstChild && sup.firstChild.nodeValue === "\u200B") {
+      caretRange.setStart(sup.firstChild, 1);
+    } else {
+      caretRange.setStart(sup, sup.childNodes.length);
+    }
+    caretRange.collapse(true);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(caretRange);
+  }
+
+  function exitSupToNormal() {
+    const sup = getActiveSup();
+    if (!sup) return;
+    sup.textContent = sup.textContent.replace(/\u200B/g, "");
+    const after = document.createTextNode("\u200B");
+    sup.after(after);
+    const range = document.createRange();
+    range.setStart(after, 1);
+    range.collapse(true);
+    const sel = window.getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }
+
+  expToggle?.addEventListener("click", (e) => {
+    e.preventDefault();
     expMode = !expMode;
     syncExpToggle();
     if (expMode) {
       insertSupAtCaret("");
     } else {
       exitSupToNormal();
+    }
+  });
+
+  editor?.addEventListener("input", () => {
+    if (!expMode || !editor) return;
+    // Strip zero-width markers once real text is inside
+    editor.querySelectorAll("sup").forEach((sup) => {
+      if (sup.textContent.length > 1 && sup.textContent.includes("\u200B")) {
+        sup.textContent = sup.textContent.replace(/\u200B/g, "");
+      }
+    });
+    const sup = getActiveSup();
+    if (sup) return;
+    // If browser kicked caret out of <sup> on mobile/desktop, pull trailing digit/sign back in
+    const sel = window.getSelection();
+    if (!sel || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    const container = r.startContainer;
+    if (container.nodeType === 3 && r.startOffset > 0) {
+      const prev = container.previousElementSibling;
+      if (prev && prev.tagName === "SUP") {
+        const typed = container.textContent.slice(0, r.startOffset);
+        if (/^[0-9+-]+$/.test(typed)) {
+          prev.textContent = prev.textContent.replace(/\u200B/g, "") + typed;
+          container.textContent = container.textContent.slice(r.startOffset);
+          const nr = document.createRange();
+          nr.setStart(prev.firstChild || prev, (prev.textContent || "").length);
+          nr.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(nr);
+        }
+      }
     }
   });
 
