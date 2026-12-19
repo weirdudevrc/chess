@@ -664,62 +664,48 @@
     });
   </script>
 
-<div id="algebra-panel" class="solver-mode-panel" style="display:none;">
+
+
+<div id="algebra-panel" class="solver-mode-panel" style="display:block;">
   <div class="formula-bar">
     Algebra Solver (+, −, ×, ÷, expand, factor) — e.g. <code>2x + 6x<sup>2</sup> − 3x<sup>2</sup></code>, <code>(14xy<sup>6</sup> + 3x<sup>2</sup>y<sup>3</sup>)(8x<sup>5</sup>y<sup>5</sup> + 6x<sup>6</sup>y<sup>2</sup>)</code>
   </div>
-
   <style>
     #algebra-editor {
-      flex: 1;
-      min-width: 240px;
-      min-height: 38px;
-      padding: 8px 10px;
-      border-radius: 6px;
-      border: 1px solid rgba(255,255,255,0.2);
-      background: rgba(0,0,0,0.25);
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      line-height: 1.6;
-      outline: none;
-      white-space: pre-wrap;
+      flex: 1; min-width: 240px; min-height: 38px; padding: 8px 10px;
+      border-radius: 6px; border: 1px solid rgba(255,255,255,0.2);
+      background: rgba(0,0,0,0.25); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.65; outline: none; white-space: pre-wrap;
     }
     #algebra-editor:focus { border-color: #4f7cff; }
     #algebra-panel sup {
-      font-size: 0.72em;
-      line-height: 0;
-      position: relative;
-      vertical-align: baseline;
-      top: -0.45em;
+      font-size: 0.72em; line-height: 0; position: relative;
+      vertical-align: baseline; top: -0.45em;
     }
     #algebra-exp-toggle[aria-pressed="true"] {
-      outline: 2px solid #4f7cff;
-      background: rgba(79, 124, 255, 0.2);
+      outline: 2px solid #4f7cff; background: rgba(79,124,255,0.22);
     }
   </style>
-
   <div style="display:flex; gap:8px; margin-top:10px; flex-wrap:wrap; align-items:center;">
     <div id="algebra-editor" contenteditable="true" role="textbox" aria-label="Algebraic expression"></div>
     <button id="algebra-exp-toggle" type="button" aria-pressed="false" onmousedown="event.preventDefault()" style="padding:8px 10px;">
       x<sup>n</sup>: OFF
     </button>
     <select id="algebra-op" style="padding:8px 10px;">
-      <option value="simplify" selected>Simplify / Reduce</option>
+      <option value="simplify" selected>Simplify / Expand</option>
       <option value="expand">Expand</option>
       <option value="factor">Factor</option>
     </select>
     <button id="algebra-run" type="button">Solve</button>
   </div>
-
   <div style="display:flex; gap:6px; margin-top:8px; flex-wrap:wrap;">
     <button type="button" class="alg-sample" data-expr="2x+6x^2-3x^2">Add/Sub</button>
-    <button type="button" class="alg-sample" data-expr="(14*x*y^6+3*x^2*y^3)*(8*x^5*y^5+6*x^6*y^2)">Monomial Product</button>
+    <button type="button" class="alg-sample" data-expr="(14xy^6+3x^2y^3)(8x^5y^5+6x^6y^2)">Monomial Product</button>
     <button type="button" class="alg-sample" data-expr="(x+2)/(4x+2x^2)">Divide / Reduce</button>
     <button type="button" class="alg-sample" data-expr="(x^2-4)/(x-2)">Difference of Squares</button>
   </div>
-
-  <div id="algebra-result" style="margin-top:10px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; line-height:1.7;"></div>
+  <div id="algebra-result" style="margin-top:10px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; line-height:1.75;"></div>
 </div>
-
 <script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/nerdamer.core.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/nerdamer@1.1.13/Algebra.min.js"></script>
 <script>
@@ -730,73 +716,67 @@
     "\u2075":"5","\u2076":"6","\u2077":"7","\u2078":"8","\u2079":"9",
     "\u207B":"-","\u207A":"+"
   };
-
   let expMode = false;
+
   const editor = document.getElementById("algebra-editor");
   const expToggle = document.getElementById("algebra-exp-toggle");
   const opSelect = document.getElementById("algebra-op");
   const runBtn = document.getElementById("algebra-run");
   const out = document.getElementById("algebra-result");
 
-  function esc(s) {
-    return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
-  }
+  const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
   function toSupHtml(expr) {
     const s = String(expr || "")
       .replace(/[\u2070\u00B9\u00B2\u00B3\u2074-\u2079\u207B\u207A]/g, ch => SUP_MAP[ch] || ch)
       .replace(/\*\*/g, "^");
-    let outHtml = "";
-    let i = 0;
+    let res = "", i = 0;
     while (i < s.length) {
       if (s[i] === "^") {
         i++;
         let exp = "";
         if (s[i] === "(") {
-          let depth = 0;
+          let d = 0;
           while (i < s.length) {
             const ch = s[i++];
-            if (ch === "(") depth++;
-            else if (ch === ")") { depth--; if (depth === 0) break; }
+            if (ch === "(") d++;
+            else if (ch === ")") { d--; if (d === 0) break; }
             exp += ch;
           }
           exp = exp.replace(/^\(/, "");
         } else {
           while (i < s.length && /[0-9a-zA-Z.+\-]/.test(s[i])) exp += s[i++];
         }
-        outHtml += `<sup>${esc(exp)}</sup>`;
+        res += `<sup>${esc(exp)}</sup>`;
       } else {
-        outHtml += esc(s[i++]);
+        res += esc(s[i++]);
       }
     }
-    return outHtml;
+    return res;
   }
 
-  function setEditorExpr(expr) {
-    if (!editor) return;
-    editor.innerHTML = toSupHtml(expr);
-  }
-
-  function readEditorExpr() {
+  function readEditor() {
     if (!editor) return "";
-    function walk(node) {
-      if (node.nodeType === 3) return node.nodeValue.replaceAll(ZWSP, "");
-      if (node.nodeType !== 1) return "";
-      const inner = [...node.childNodes].map(walk).join("");
-      if (node.tagName === "SUP") {
-        const clean = inner.trim();
-        if (!clean) return "";
-        return clean.length > 1 ? `^(${clean})` : `^${clean}`;
+    function walk(n) {
+      if (n.nodeType === 3) return n.nodeValue.replaceAll(ZWSP, "");
+      if (n.nodeType !== 1) return "";
+      const inner = [...n.childNodes].map(walk).join("");
+      if (n.tagName === "SUP") {
+        const c = inner.trim();
+        return c ? (c.length > 1 ? `^(${c})` : `^${c}`) : "";
       }
-      if (node.tagName === "BR") return "\n";
-      return inner;
+      return n.tagName === "BR" ? "\n" : inner;
     }
     return walk(editor)
       .replace(/[\u2070\u00B9\u00B2\u00B3\u2074-\u2079\u207B\u207A]/g, ch => SUP_MAP[ch] || ch)
       .trim();
   }
 
-  function syncExpToggle() {
+  function setEditor(expr) {
+    if (editor) editor.innerHTML = toSupHtml(expr);
+  }
+
+  function syncToggle() {
     if (!expToggle) return;
     expToggle.setAttribute("aria-pressed", String(expMode));
     expToggle.innerHTML = expMode ? "x<sup>n</sup>: ON" : "x<sup>n</sup>: OFF";
@@ -811,17 +791,17 @@
     return sup && editor?.contains(sup) ? sup : null;
   }
 
-  function placeCaret(node, offset) {
+  function placeCaret(node, off) {
     const sel = window.getSelection();
     if (!sel) return;
     const r = document.createRange();
-    r.setStart(node, offset);
+    r.setStart(node, off);
     r.collapse(true);
     sel.removeAllRanges();
     sel.addRange(r);
   }
 
-  function insertSupAtCaret() {
+  function insertSup() {
     if (!editor) return;
     editor.focus();
     const existing = getActiveSup();
@@ -830,23 +810,18 @@
       return;
     }
     const sel = window.getSelection();
-    let range;
-    if (sel && sel.rangeCount > 0 && editor.contains(sel.getRangeAt(0).startContainer)) {
-      range = sel.getRangeAt(0);
-    } else {
-      range = document.createRange();
-      range.selectNodeContents(editor);
-      range.collapse(false);
-    }
-    range.deleteContents();
+    const r = (sel && sel.rangeCount && editor.contains(sel.getRangeAt(0).startContainer))
+      ? sel.getRangeAt(0)
+      : (() => { const x = document.createRange(); x.selectNodeContents(editor); x.collapse(false); return x; })();
+    r.deleteContents();
     const sup = document.createElement("sup");
     const zw = document.createTextNode(ZWSP);
     sup.appendChild(zw);
-    range.insertNode(sup);
+    r.insertNode(sup);
     placeCaret(zw, 1);
   }
 
-  function exitSupToNormal() {
+  function exitSup() {
     const sup = getActiveSup();
     if (!sup) return;
     sup.textContent = (sup.textContent || "").replaceAll(ZWSP, "");
@@ -855,37 +830,22 @@
     placeCaret(after, 1);
   }
 
-  expToggle?.addEventListener("click", (e) => {
+  expToggle?.addEventListener("click", e => {
     e.preventDefault();
     expMode = !expMode;
-    syncExpToggle();
-    if (expMode) insertSupAtCaret();
-    else exitSupToNormal();
+    syncToggle();
+    expMode ? insertSup() : exitSup();
   });
 
-  editor?.addEventListener("beforeinput", (e) => {
-    if (e.data === "^") {
-      e.preventDefault();
-      expMode = true;
-      syncExpToggle();
-      insertSupAtCaret();
-      return;
-    }
-    if (expMode && e.data === " ") {
-      e.preventDefault();
-      expMode = false;
-      syncExpToggle();
-      exitSupToNormal();
-    }
+  editor?.addEventListener("beforeinput", e => {
+    if (e.data === "^") { e.preventDefault(); expMode = true; syncToggle(); insertSup(); }
+    else if (expMode && e.data === " ") { e.preventDefault(); expMode = false; syncToggle(); exitSup(); }
   });
 
-  function normalizeExpr(raw) {
+  function norm(raw) {
     let s = String(raw || "")
       .replace(/[\u2070\u00B9\u00B2\u00B3\u2074-\u2079\u207B\u207A]/g, ch => SUP_MAP[ch] || ch)
-      .replace(/−/g, "-")
-      .replace(/×/g, "*")
-      .replace(/÷/g, "/")
-      .replace(/\s+/g, "");
+      .replace(/−/g, "-").replace(/×/g, "*").replace(/÷/g, "/").replace(/\s+/g, "");
     s = s.replace(/(\d)([a-zA-Z(])/g, "$1*$2");
     s = s.replace(/\)\(/g, ")*(").replace(/\)([a-zA-Z0-9])/g, ")*$1");
     let prev;
@@ -896,46 +856,35 @@
     return s;
   }
 
-  function splitTop(expr, ops) {
-    const parts = [];
-    let depth = 0, start = 0;
-    for (let i = 0; i < expr.length; i++) {
-      const ch = expr[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      else if (depth === 0 && ops.includes(ch) && i > start) {
-        parts.push(expr.slice(start, i));
-        start = i;
-      }
+  function splitTop(s, ops) {
+    const out = []; let d = 0, start = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "(") d++;
+      else if (s[i] === ")") d--;
+      else if (d === 0 && ops.includes(s[i]) && i > start) { out.push(s.slice(start, i)); start = i; }
     }
-    parts.push(expr.slice(start));
-    return parts.filter(Boolean);
+    out.push(s.slice(start));
+    return out.filter(Boolean);
   }
 
-  function splitMul(expr) {
-    const parts = [];
-    let depth = 0, start = 0;
-    for (let i = 0; i < expr.length; i++) {
-      const ch = expr[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      else if (depth === 0 && ch === "*") {
-        parts.push(expr.slice(start, i));
-        start = i + 1;
-      }
+  function splitMul(s) {
+    const out = []; let d = 0, start = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === "(") d++;
+      else if (s[i] === ")") d--;
+      else if (d === 0 && s[i] === "*") { out.push(s.slice(start, i)); start = i + 1; }
     }
-    parts.push(expr.slice(start));
-    return parts.filter(Boolean);
+    out.push(s.slice(start));
+    return out.filter(Boolean);
   }
 
   function stripParens(s) {
     s = s.trim();
     while (s.startsWith("(") && s.endsWith(")")) {
-      let depth = 0, ok = true;
+      let d = 0, ok = true;
       for (let i = 0; i < s.length; i++) {
-        if (s[i] === "(") depth++;
-        else if (s[i] === ")") depth--;
-        if (depth === 0 && i < s.length - 1) { ok = false; break; }
+        if (s[i] === "(") d++; else if (s[i] === ")") d--;
+        if (d === 0 && i < s.length - 1) { ok = false; break; }
       }
       if (!ok) break;
       s = s.slice(1, -1).trim();
@@ -943,13 +892,12 @@
     return s;
   }
 
-  function combineTerms(terms) {
+  function combine(terms) {
     const map = new Map();
     for (const t of terms) {
       const keys = Object.keys(t.exps).filter(k => t.exps[k] !== 0).sort();
       const key = keys.map(k => `${k}^${t.exps[k]}`).join("*");
-      const exps = {};
-      for (const k of keys) exps[k] = t.exps[k];
+      const exps = {}; for (const k of keys) exps[k] = t.exps[k];
       const cur = map.get(key);
       if (cur) cur.coeff += t.coeff;
       else map.set(key, { coeff: t.coeff, exps });
@@ -958,136 +906,86 @@
   }
 
   function evalPoly(expr) {
-    const s = normalizeExpr(expr);
+    const s = norm(expr);
     if (s.includes("/")) return null;
-
-    // Parenthesized factors like (A)(B) or A*(B)
-    const mulParts = splitMul(s);
-    if (mulParts.length > 1) {
+    const mul = splitMul(s);
+    if (mul.length > 1) {
       let acc = [{ coeff: 1, exps: {} }];
-      for (const p of mulParts) {
-        const sub = evalPoly(p);
-        if (!sub) return null;
+      for (const p of mul) {
+        const sub = evalPoly(p); if (!sub) return null;
         const next = [];
-        for (const a of acc) {
-          for (const b of sub) {
-            const exps = { ...a.exps };
-            for (const [k, v] of Object.entries(b.exps)) exps[k] = (exps[k] || 0) + v;
-            next.push({ coeff: a.coeff * b.coeff, exps });
-          }
+        for (const a of acc) for (const b of sub) {
+          const exps = { ...a.exps };
+          for (const [k, v] of Object.entries(b.exps)) exps[k] = (exps[k] || 0) + v;
+          next.push({ coeff: a.coeff * b.coeff, exps });
         }
-        acc = combineTerms(next);
+        acc = combine(next);
       }
       return acc;
     }
-
-    const unwrapped = stripParens(s);
-    if (unwrapped !== s) return evalPoly(unwrapped);
-
-    const addParts = splitTop(s, ["+", "-"]);
-    if (addParts.length > 1) {
+    const u = stripParens(s);
+    if (u !== s) return evalPoly(u);
+    const add = splitTop(s, ["+", "-"]);
+    if (add.length > 1) {
       let acc = [];
-      for (const p of addParts) {
-        const sub = evalPoly(p);
-        if (!sub) return null;
-        acc = acc.concat(sub);
-      }
-      return combineTerms(acc);
+      for (const p of add) { const sub = evalPoly(p); if (!sub) return null; acc = acc.concat(sub); }
+      return combine(acc);
     }
-
-    // Single monomial
-    let t = s;
-    let sign = 1;
+    let t = s, sign = 1;
     if (t.startsWith("+")) t = t.slice(1);
     else if (t.startsWith("-")) { sign = -1; t = t.slice(1); }
-
     if (/^\d+(?:\.\d+)?$/.test(t)) return [{ coeff: sign * Number(t), exps: {} }];
     const m = t.match(/^([a-zA-Z])(?:\^\(?([+-]?\d+)\)?)?$/);
-    if (m) {
-      const exps = { [m[1]]: m[2] ? Number(m[2]) : 1 };
-      return [{ coeff: sign, exps }];
-    }
+    if (m) return [{ coeff: sign, exps: { [m[1]]: m[2] ? Number(m[2]) : 1 } }];
     return null;
   }
 
-  function formatPoly(terms) {
-    if (!terms || !terms.length) return "0";
-    return terms.map((t, idx) => {
+  function fmtPoly(terms) {
+    if (!terms.length) return "0";
+    return terms.map((t, i) => {
+      const sign = t.coeff < 0 ? " - " : (i === 0 ? "" : " + ");
       const absC = Math.abs(t.coeff);
-      const sign = t.coeff < 0 ? " - " : (idx === 0 ? "" : " + ");
       const vars = Object.keys(t.exps).filter(k => t.exps[k] !== 0).sort();
-      const varStr = vars.map(v => t.exps[v] === 1 ? v : `${v}^${t.exps[v]}`).join("");
-      const cStr = (absC === 1 && varStr) ? "" : String(Number(absC.toFixed(6)));
-      return `${sign}${cStr}${varStr}`;
+      const vStr = vars.map(v => t.exps[v] === 1 ? v : `${v}^${t.exps[v]}`).join("");
+      const cStr = (absC === 1 && vStr) ? "" : String(Number(absC.toFixed(6)));
+      return `${sign}${cStr}${vStr}`;
     }).join("");
   }
 
-  function solveAlgebra(raw, op) {
-    const cleaned = String(raw || "").trim();
-    if (!cleaned) return "";
-
+  function solve() {
+    if (!out) return;
+    const raw = readEditor();
+    if (!raw) { out.innerHTML = ""; return; }
+    const op = opSelect?.value || "simplify";
     if (op !== "factor") {
-      const poly = evalPoly(cleaned);
+      const poly = evalPoly(raw);
       if (poly) {
-        const label = op === "expand" ? "Expanded" : "Simplified";
-        return `${label}: ${toSupHtml(formatPoly(poly))}`;
+        out.innerHTML = `${op === "expand" ? "Expanded" : "Simplified"}: ${toSupHtml(fmtPoly(poly))}`;
+        return;
       }
     }
-
-    const engineExpr = normalizeExpr(cleaned);
+    const e = norm(raw);
     if (typeof window.nerdamer === "function") {
       try {
-        if (op === "expand") return `Expanded: ${toSupHtml(window.nerdamer(`expand(${engineExpr})`).text())}`;
-        if (op === "factor") return `Factored: ${toSupHtml(window.nerdamer(`factor(${engineExpr})`).text())}`;
-        const simp = window.nerdamer(`simplify(${engineExpr})`).text();
-        const lines = [`Simplified: ${toSupHtml(simp)}`];
-        try {
-          const fac = window.nerdamer(`factor(${engineExpr})`).text();
-          if (fac && fac !== simp) lines.push(`Factored: ${toSupHtml(fac)}`);
-        } catch (_) {}
-        return lines.join("<br>");
-      } catch (err) {
-        return `Could not evaluate (${esc(err.message || "syntax error")})`;
-      }
+        if (op === "expand") out.innerHTML = `Expanded: ${toSupHtml(window.nerdamer(`expand(${e})`).text())}`;
+        else if (op === "factor") out.innerHTML = `Factored: ${toSupHtml(window.nerdamer(`factor(${e})`).text())}`;
+        else out.innerHTML = `Simplified: ${toSupHtml(window.nerdamer(`simplify(${e})`).text())}`;
+        return;
+      } catch (err) { out.textContent = `Error: ${err.message}`; return; }
     }
-    return `Could not evaluate: ${esc(cleaned)}`;
+    out.textContent = "Could not evaluate";
   }
 
-  function showMode(mode) {
-    const algPanel = document.getElementById("algebra-panel");
-    const isAlg = mode === "algebra";
-    if (algPanel) algPanel.style.display = isAlg ? "block" : "none";
-    document.querySelectorAll("[data-trig-panel], .trig-panel, .solver-panel").forEach(el => {
-      if (el.id !== "algebra-panel") el.style.display = isAlg ? "none" : "";
-    });
-  }
-
-  function runSolve() {
-    if (!out) return;
-    out.innerHTML = solveAlgebra(readEditorExpr(), opSelect?.value || "simplify");
-  }
-
-  document.addEventListener("click", (e) => {
-    const sample = e.target.closest(".alg-sample");
-    if (sample) {
-      setEditorExpr(sample.dataset.expr || "");
-      runSolve();
-      return;
-    }
-    const btn = e.target.closest("[data-mode], button");
-    if (!btn || btn.id === "algebra-exp-toggle") return;
-    const label = (btn.dataset.mode || btn.textContent || "").trim().toLowerCase();
-    if (label === "algebra" || label.includes("algebra")) showMode("algebra");
-    else if (label.includes("sin") || label.includes("cosine")) showMode("trig");
+  document.addEventListener("click", e => {
+    const s = e.target.closest(".alg-sample");
+    if (s) { setEditor(s.dataset.expr || ""); solve(); }
   });
-
-  runBtn?.addEventListener("click", runSolve);
-  opSelect?.addEventListener("change", runSolve);
-  editor?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); runSolve(); }
-  });
+  runBtn?.addEventListener("click", solve);
+  opSelect?.addEventListener("change", solve);
+  editor?.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); solve(); } });
+  setEditor("(14xy^6+3x^2y^3)(8x^5y^5+6x^6y^2)");
+  solve();
 })();
 </script>
-
 </body>
 </html>
