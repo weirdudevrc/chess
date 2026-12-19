@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trig & Triangle Solver</title>
+  <title data-i18n="title">Trig &amp; Triangle Solver</title>
   <style>
     :root {
       --bg: #0f172a;
@@ -15,7 +15,7 @@
       --border: #334155;
       --ok: #4ade80;
     }
-    * { box-sizing: border-box; }
+    *, *::before, *::after { box-sizing: border-box; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, sans-serif;
@@ -23,237 +23,209 @@
       color: var(--text);
       min-height: 100vh;
     }
-    /* Invisible top-right trigger (64x64px) */
-    #secret-hotspot {
+    /* Top-left language toggle */
+    #lang-toggle {
       position: fixed;
-      top: 0;
-      right: 0;
-      width: 64px;
-      height: 64px;
-      z-index: 9999;
-      background: transparent;
-      border: 0;
-      padding: 0;
-      cursor: default;
+      top: 10px;
+      left: 10px;
+      z-index: 10000;
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.85rem;
+      font-weight: 700;
+      cursor: pointer;
     }
-    .wrap {
-      max-width: 980px;
-      margin: 0 auto;
-      padding: 28px 18px 60px;
+    /* Invisible top-right square toggle */
+    #secret-hotspot {
+      position: fixed; top: 0; right: 0; width: 64px; height: 64px;
+      z-index: 9999; background: transparent; border: 0; padding: 0; cursor: default;
     }
+    .wrap { max-width: 1060px; margin: 0 auto; padding: 48px 18px 60px; }
     h1 { margin: 0 0 6px; font-size: 1.6rem; }
     .sub { color: var(--muted); margin: 0 0 20px; font-size: 0.95rem; }
-    .toolbar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 18px;
-      align-items: center;
-    }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; align-items: center; }
     button, input, select {
-      font: inherit;
-      color: var(--text);
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 12px;
+      font: inherit; color: var(--text); background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px;
     }
     button { cursor: pointer; }
-    button.active {
-      background: var(--accent);
-      color: #06121f;
-      border-color: var(--accent);
-      font-weight: 600;
-    }
-    .card {
-      background: var(--panel);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 18px;
-      margin-bottom: 16px;
-    }
+    button.active { background: var(--accent); color: #06121f; border-color: var(--accent); font-weight: 600; }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
     .eq-box {
-      background: var(--panel-2);
-      border-left: 3px solid var(--accent);
-      padding: 10px 14px;
-      border-radius: 6px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.92rem;
-      margin-bottom: 16px;
-      line-height: 1.6;
+      background: var(--panel-2); border-left: 3px solid var(--accent);
+      padding: 10px 14px; border-radius: 6px; font-family: ui-monospace, monospace;
+      font-size: 0.92rem; margin-bottom: 16px; line-height: 1.6;
     }
-    .grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-      gap: 12px;
-    }
-    label {
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      font-size: 0.85rem;
-      color: var(--muted);
-    }
-    input.auto-filled {
-      border-color: var(--ok);
-      color: var(--ok);
-    }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: 0.85rem; color: var(--muted); }
+    input.auto-filled { border-color: var(--ok); color: var(--ok); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
     .hidden { display: none !important; }
+    .clock-bar {
+      display: flex; justify-content: space-between; gap: 10px;
+      margin: 8px 0; font-family: ui-monospace, monospace; font-size: 1rem;
+    }
+    .clock { padding: 6px 10px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); }
+    .clock.active { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+    .alert-banner {
+      margin-bottom: 10px; padding: 10px 12px; border-radius: 8px;
+      font-weight: 800; font-size: 1.05rem; text-align: center; border: 1px solid transparent;
+    }
+    .alert-check     { background: #451a03; color: #fde68a; border-color: #f59e0b; }
+    .alert-checkmate { background: #450a0a; color: #fecaca; border-color: #ef4444; }
+    .alert-draw      { background: #1e293b; color: #bae6fd; border-color: #38bdf8; }
+    .alert-timeout   { background: #3b0764; color: #e9d5ff; border-color: #a855f7; }
+    .board {
+      display: grid; grid-template-columns: repeat(8, 56px); grid-template-rows: repeat(8, 56px);
+      border: 2px solid var(--border); width: fit-content;
+    }
+    .sq {
+      width: 56px; height: 56px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; user-select: none;
+    }
+    .sq.light { background: #e2e8f0; }
+    .sq.dark  { background: #475569; }
+    .sq.sel   { outline: 3px solid #facc15; outline-offset: -3px; }
+    .sq.in-check { background: #dc2626 !important; }
+    .sq img { width: 52px; height: 52px; object-fit: contain; pointer-events: none; }
+    .sq svg { width: 44px; height: 44px; pointer-events: none; }
+    .chess-layout { display: grid; grid-template-columns: auto 1fr; gap: 18px; align-items: start; }
     .chat-log {
-      height: 220px;
-      overflow-y: auto;
-      background: var(--panel-2);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 10px;
-      margin-bottom: 8px;
-      font-size: 0.9rem;
+      height: 140px; overflow-y: auto; background: var(--panel-2);
+      border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; font-size: 0.9rem;
     }
     .chat-msg { margin-bottom: 6px; }
     .chat-msg span { color: var(--accent); font-weight: 600; }
-    .board {
-      display: grid;
-      grid-template-columns: repeat(8, 48px);
-      grid-template-rows: repeat(8, 48px);
-      border: 2px solid var(--border);
-      width: fit-content;
-    }
-    .sq {
-      width: 48px; height: 48px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 28px; user-select: none; cursor: pointer;
-    }
-    .sq.light { background: #cbd5e1; color: #0f172a; }
-    .sq.dark  { background: #475569; color: #f8fafc; }
-    .sq.sel   { outline: 3px solid #facc15; outline-offset: -3px; }
-    .chess-layout {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: 18px;
-      align-items: start;
-    }
-    @media (max-width: 760px) {
-      .chess-layout { grid-template-columns: 1fr; }
-    }
+    .chat-sys { color: var(--muted); font-style: italic; margin-bottom: 6px; }
+    @media (max-width: 820px) { .chess-layout { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
-  <!-- Click top-right corner to toggle between Calculator and Chess/Chat without changing URL -->
+  <button id="lang-toggle" type="button" title="Switch language">FR</button>
   <button id="secret-hotspot" type="button" aria-label="Toggle workspace"></button>
 
-  <!-- CALCULATOR VIEW -->
   <main id="calc-view" class="wrap">
-    <h1>Trigonometry & Triangle Auto-Solver</h1>
-    <p class="sub">Enter any known values—missing fields auto-fill using SOH-CAH-TOA, Law of Sines, and Law of Cosines. Green values are computed.</p>
-
+    <h1 data-i18n="calc_title">Trigonometry &amp; Triangle Auto-Solver</h1>
+    <p class="sub" data-i18n="calc_sub">Enter any known values—missing fields auto-fill using sin/cos/tan, Sine Rule, and Cosine Rule. Green values are computed.</p>
     <div class="toolbar">
-      <button class="tab-btn active" data-tab="soh">sin / cos / tan</button>
-      <button class="tab-btn" data-tab="sine">Sine Rule</button>
-      <button class="tab-btn" data-tab="cosine">Cosine Rule</button>
-      <select id="angle-unit" title="Angle unit">
-        <option value="deg" selected>Degrees (°)</option>
-        <option value="rad">Radians (rad)</option>
+      <button class="tab-btn active" data-tab="soh" data-i18n="tab_soh">sin / cos / tan</button>
+      <button class="tab-btn" data-tab="sine" data-i18n="tab_sine">Sine Rule</button>
+      <button class="tab-btn" data-tab="cosine" data-i18n="tab_cosine">Cosine Rule</button>
+      <select id="angle-unit">
+        <option value="deg" selected data-i18n="deg">Degrees (°)</option>
+        <option value="rad" data-i18n="rad">Radians (rad)</option>
       </select>
-      <button id="clear-calc" type="button">Clear</button>
+      <button id="clear-calc" type="button" data-i18n="clear">Clear</button>
     </div>
 
-    <!-- SOH CAH TOA -->
     <section id="tab-soh" class="card">
-      <div class="eq-box">
-        sin(θ) = opposite / hypotenuse &nbsp;|&nbsp;
-        cos(θ) = adjacent / hypotenuse &nbsp;|&nbsp;
-        tan(θ) = opposite / adjacent
-      </div>
+      <div class="eq-box" data-i18n="eq_soh">sin(θ) = opposite / hypotenuse | cos(θ) = adjacent / hypotenuse | tan(θ) = opposite / adjacent</div>
       <div class="grid">
-        <label>Angle θ (opposite to a) <input data-soh="theta" type="number" step="any" /></label>
-        <label>Opposite (a) <input data-soh="opp" type="number" step="any" /></label>
-        <label>Adjacent (b) <input data-soh="adj" type="number" step="any" /></label>
-        <label>Hypotenuse (c) <input data-soh="hyp" type="number" step="any" /></label>
+        <label><span data-i18n="lbl_theta">Angle θ</span> <input data-soh="theta" type="number" step="any" /></label>
+        <label><span data-i18n="lbl_opp">Opposite</span> <input data-soh="opp" type="number" step="any" /></label>
+        <label><span data-i18n="lbl_adj">Adjacent</span> <input data-soh="adj" type="number" step="any" /></label>
+        <label><span data-i18n="lbl_hyp">Hypotenuse</span> <input data-soh="hyp" type="number" step="any" /></label>
       </div>
       <div id="soh-status" class="sub" style="margin-top:10px;"></div>
     </section>
 
-    <!-- LAW OF SINES -->
     <section id="tab-sine" class="card hidden">
-      <div class="eq-box">
-        a / sin(A) = b / sin(B) = c / sin(C) &nbsp;|&nbsp; A + B + C = 180° (π rad)
-      </div>
+      <div class="eq-box" data-i18n="eq_sine">a / sin(A) = b / sin(B) = c / sin(C) | A + B + C = 180° (π rad)</div>
       <div class="grid">
-        <label>Side a <input data-tri="a" type="number" step="any" /></label>
-        <label>Side b <input data-tri="b" type="number" step="any" /></label>
-        <label>Side c <input data-tri="c" type="number" step="any" /></label>
-        <label>Angle A <input data-tri="A" type="number" step="any" /></label>
-        <label>Angle B <input data-tri="B" type="number" step="any" /></label>
-        <label>Angle C <input data-tri="C" type="number" step="any" /></label>
+        <label><span data-i18n="side_a">Side a</span> <input data-tri="a" type="number" step="any" /></label>
+        <label><span data-i18n="side_b">Side b</span> <input data-tri="b" type="number" step="any" /></label>
+        <label><span data-i18n="side_c">Side c</span> <input data-tri="c" type="number" step="any" /></label>
+        <label><span data-i18n="ang_A">Angle A</span> <input data-tri="A" type="number" step="any" /></label>
+        <label><span data-i18n="ang_B">Angle B</span> <input data-tri="B" type="number" step="any" /></label>
+        <label><span data-i18n="ang_C">Angle C</span> <input data-tri="C" type="number" step="any" /></label>
       </div>
       <div id="sine-status" class="sub" style="margin-top:10px;"></div>
     </section>
 
-    <!-- LAW OF COSINES -->
     <section id="tab-cosine" class="card hidden">
-      <div class="eq-box">
-        c² = a² + b² − 2ab·cos(C) &nbsp;|&nbsp; cos(C) = (a² + b² − c²) / (2ab)
-      </div>
+      <div class="eq-box" data-i18n="eq_cos">c² = a² + b² − 2ab·cos(C) | cos(C) = (a² + b² − c²) / (2ab)</div>
       <div class="grid">
-        <label>Side a <input data-cos="a" type="number" step="any" /></label>
-        <label>Side b <input data-cos="b" type="number" step="any" /></label>
-        <label>Side c <input data-cos="c" type="number" step="any" /></label>
-        <label>Angle A <input data-cos="A" type="number" step="any" /></label>
-        <label>Angle B <input data-cos="B" type="number" step="any" /></label>
-        <label>Angle C <input data-cos="C" type="number" step="any" /></label>
+        <label><span data-i18n="side_a">Side a</span> <input data-cos="a" type="number" step="any" /></label>
+        <label><span data-i18n="side_b">Side b</span> <input data-cos="b" type="number" step="any" /></label>
+        <label><span data-i18n="side_c">Side c</span> <input data-cos="c" type="number" step="any" /></label>
+        <label><span data-i18n="ang_A">Angle A</span> <input data-cos="A" type="number" step="any" /></label>
+        <label><span data-i18n="ang_B">Angle B</span> <input data-cos="B" type="number" step="any" /></label>
+        <label><span data-i18n="ang_C">Angle C</span> <input data-cos="C" type="number" step="any" /></label>
       </div>
       <div id="cosine-status" class="sub" style="margin-top:10px;"></div>
     </section>
   </main>
 
-  <!-- CHESS + SEPARATED CHAT VIEW -->
   <main id="chess-view" class="wrap hidden">
     <div class="toolbar">
-      <h1 style="margin:0; margin-right:auto;">Chess & Channels</h1>
-      <input id="username" placeholder="Nickname" value="Player" />
-      <button id="back-to-calc" type="button">Back to Calculator</button>
+      <h1 style="margin:0; margin-right:auto;" data-i18n="chess_title">Multiplayer Chess</h1>
+      <input id="nickname" data-i18n-ph="ph_nick" placeholder="Nickname" value="Guest" />
+      <button id="set-nick" type="button" data-i18n="set_name">Set Name</button>
+      <button id="back-to-calc" type="button" data-i18n="back_calc">Back to Calculator</button>
     </div>
 
     <div class="chess-layout">
       <section class="card">
-        <div class="row" style="margin-top:0; margin-bottom:10px;">
-          <input id="game-room" placeholder="Game room code" value="match-1" />
-          <button id="join-game" type="button">Join Game</button>
+        <div class="row" style="margin-top:0;">
+          <input id="game-code" data-i18n-ph="ph_game_code" placeholder="Game code" value="match-1" style="width:130px;" />
+          <select id="time-minutes">
+            <option value="1" data-i18n="m_1">1 min</option>
+            <option value="3" data-i18n="m_3">3 min</option>
+            <option value="5" data-i18n="m_5">5 min</option>
+            <option value="10" selected data-i18n="m_10">10 min</option>
+            <option value="15" data-i18n="m_15">15 min</option>
+            <option value="30" data-i18n="m_30">30 min</option>
+            <option value="infinite" data-i18n="m_inf">Infinite</option>
+          </select>
+          <select id="color-pref">
+            <option value="random" selected data-i18n="c_rand">Random</option>
+            <option value="white" data-i18n="c_white">White</option>
+            <option value="black" data-i18n="c_black">Black</option>
+          </select>
+          <button id="join-game" type="button" data-i18n="create_join">Create / Join</button>
+          <button id="reset-game" type="button" data-i18n="reset">Reset</button>
         </div>
+
+        <div class="clock-bar">
+          <div id="clock-top" class="clock">Black: --:--</div>
+          <div id="clock-bottom" class="clock">White: --:--</div>
+        </div>
+
+        <div id="board-alert" class="alert-banner hidden"></div>
         <div id="board" class="board"></div>
-        <div id="game-status" class="sub" style="margin-top:10px;">Not in a game room.</div>
+        <div id="game-status" class="sub" style="margin-top:10px;" data-i18n="not_in_room">Not in a game room.</div>
       </section>
 
       <div>
         <section class="card">
-          <h3 style="margin:0 0 8px;">Opponent Chat</h3>
-          <div id="game-chat-log" class="chat-log"></div>
+          <h3 style="margin:0 0 8px;" data-i18n="chat_opp">Opponent Chat</h3>
+          <div id="opponent-log" class="chat-log"></div>
           <div class="row" style="margin-top:0;">
-            <input id="game-chat-input" style="flex:1;" placeholder="Message opponent..." />
-            <button id="game-chat-send" type="button">Send</button>
+            <input id="opponent-input" data-i18n-ph="ph_opp" style="flex:1;" placeholder="Message opponent..." />
+            <button id="opponent-send" type="button" data-i18n="send">Send</button>
           </div>
         </section>
-
         <section class="card">
-          <h3 style="margin:0 0 8px;">Private Room Chat</h3>
+          <h3 style="margin:0 0 8px;" data-i18n="chat_room">Private Room Chat</h3>
           <div class="row" style="margin-top:0; margin-bottom:8px;">
-            <input id="priv-room" placeholder="Private room name" value="squad" />
-            <button id="join-priv" type="button">Join Room</button>
+            <input id="room-name" data-i18n-ph="ph_room" placeholder="Room name" value="squad" />
+            <button id="join-room" type="button" data-i18n="join_room">Join Room</button>
           </div>
-          <div id="priv-chat-log" class="chat-log" style="height:130px;"></div>
+          <div id="room-log" class="chat-log"></div>
           <div class="row" style="margin-top:0;">
-            <input id="priv-chat-input" style="flex:1;" placeholder="Message private room..." />
-            <button id="priv-chat-send" type="button">Send</button>
+            <input id="room-input" data-i18n-ph="ph_room_msg" style="flex:1;" placeholder="Message private room..." />
+            <button id="room-send" type="button" data-i18n="send">Send</button>
           </div>
         </section>
-
         <section class="card">
-          <h3 style="margin:0 0 8px;">General Chat</h3>
-          <div id="gen-chat-log" class="chat-log" style="height:130px;"></div>
+          <h3 style="margin:0 0 8px;" data-i18n="chat_global">General Chat</h3>
+          <div id="global-log" class="chat-log"></div>
           <div class="row" style="margin-top:0;">
-            <input id="gen-chat-input" style="flex:1;" placeholder="Message everyone..." />
-            <button id="gen-chat-send" type="button">Send</button>
+            <input id="global-input" data-i18n-ph="ph_global" style="flex:1;" placeholder="Message everyone..." />
+            <button id="global-send" type="button" data-i18n="send">Send</button>
           </div>
         </section>
       </div>
@@ -262,127 +234,417 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script>
-    // --- View toggle (URL stays untouched) ---
-    const calcView = document.getElementById('calc-view');
-    const chessView = document.getElementById('chess-view');
-    function toggleView() {
-      calcView.classList.toggle('hidden');
-      chessView.classList.toggle('hidden');
-    }
-    document.getElementById('secret-hotspot').addEventListener('click', toggleView);
-    document.getElementById('back-to-calc').addEventListener('click', toggleView);
+    const I18N = {
+      en: {
+        title: "Trig & Triangle Solver",
+        calc_title: "Trigonometry & Triangle Auto-Solver",
+        calc_sub: "Enter any known values—missing fields auto-fill using sin/cos/tan, Sine Rule, and Cosine Rule. Green values are computed.",
+        tab_soh: "sin / cos / tan", tab_sine: "Sine Rule", tab_cosine: "Cosine Rule",
+        deg: "Degrees (°)", rad: "Radians (rad)", clear: "Clear",
+        eq_soh: "sin(θ) = opposite / hypotenuse | cos(θ) = adjacent / hypotenuse | tan(θ) = opposite / adjacent",
+        eq_sine: "a / sin(A) = b / sin(B) = c / sin(C) | A + B + C = 180° (π rad)",
+        eq_cos: "c² = a² + b² − 2ab·cos(C) | cos(C) = (a² + b² − c²) / (2ab)",
+        lbl_theta: "Angle θ", lbl_opp: "Opposite", lbl_adj: "Adjacent", lbl_hyp: "Hypotenuse",
+        side_a: "Side a", side_b: "Side b", side_c: "Side c", ang_A: "Angle A", ang_B: "Angle B", ang_C: "Angle C",
+        solved: "Triangle solved.",
+        chess_title: "Multiplayer Chess", ph_nick: "Nickname", set_name: "Set Name", back_calc: "Back to Calculator",
+        ph_game_code: "Game code", m_1: "1 min", m_3: "3 min", m_5: "5 min", m_10: "10 min", m_15: "15 min", m_30: "30 min", m_inf: "Infinite",
+        c_rand: "Random", c_white: "White", c_black: "Black", create_join: "Create / Join", reset: "Reset",
+        not_in_room: "Not in a game room.",
+        chat_opp: "Opponent Chat", ph_opp: "Message opponent...",
+        chat_room: "Private Room Chat", ph_room: "Room name", join_room: "Join Room", ph_room_msg: "Message private room...",
+        chat_global: "General Chat", ph_global: "Message everyone...", send: "Send",
+        white: "White", black: "Black", spectator: "Spectator",
+        status_check: "Check", status_checkmate: "Checkmate", status_draw: "Draw", status_timeout: "Time out",
+        room_joined: (id, color) => `Room "${id}" — You are ${color}.`,
+        room_state: (color, turn, w, b) => `You: ${color} | Turn: ${turn} | W:${w ? "✓" : "…"} B:${b ? "✓" : "…"}`,
+        connected_global: "Connected to General Chat.",
+        nick_set: (n) => `Nickname set to ${n}.`,
+        joined_room: (r) => `Joined #${r}.`,
+        sys_left_match: (n) => `${n} left the chess match.`,
+        sys_joined_match: (n, id, c) => `${n} joined "${id}" as ${c}.`,
+        sys_left_room: (n, r) => `${n} left #${r}.`,
+        sys_joined_room: (n, r) => `${n} joined #${r}.`,
+        sys_disconnected: (n) => `${n} disconnected.`,
+        err_invalid_game_code: "Enter a valid Game Code.",
+        err_spectator_move: "Spectators cannot move pieces.",
+        err_not_your_turn: "Wait for your turn.",
+        err_illegal_move: "Illegal move."
+      },
+      fr: {
+        title: "Solveur Trigonométrie & Triangles",
+        calc_title: "Solveur automatique de trigonométrie et triangles",
+        calc_sub: "Entrez les valeurs connues — les champs manquants se remplissent automatiquement (sin/cos/tan, loi des sinus, loi du cosinus). En vert : calculé.",
+        tab_soh: "sin / cos / tan", tab_sine: "Loi des sinus", tab_cosine: "Loi du cosinus",
+        deg: "Degrés (°)", rad: "Radians (rad)", clear: "Effacer",
+        eq_soh: "sin(θ) = opposé / hypoténuse | cos(θ) = adjacent / hypoténuse | tan(θ) = opposé / adjacent",
+        eq_sine: "a / sin(A) = b / sin(B) = c / sin(C) | A + B + C = 180° (π rad)",
+        eq_cos: "c² = a² + b² − 2ab·cos(C) | cos(C) = (a² + b² − c²) / (2ab)",
+        lbl_theta: "Angle θ", lbl_opp: "Opposé", lbl_adj: "Adjacent", lbl_hyp: "Hypoténuse",
+        side_a: "Côté a", side_b: "Côté b", side_c: "Côté c", ang_A: "Angle A", ang_B: "Angle B", ang_C: "Angle C",
+        solved: "Triangle résolu.",
+        chess_title: "Échecs multijoueur", ph_nick: "Pseudo", set_name: "Changer pseudo", back_calc: "Retour calculatrice",
+        ph_game_code: "Code partie", m_1: "1 min", m_3: "3 min", m_5: "5 min", m_10: "10 min", m_15: "15 min", m_30: "30 min", m_inf: "Infini",
+        c_rand: "Aléatoire", c_white: "Blancs", c_black: "Noirs", create_join: "Créer / Rejoindre", reset: "Réinitialiser",
+        not_in_room: "Hors d'une salle de jeu.",
+        chat_opp: "Chat adversaire", ph_opp: "Message à l'adversaire...",
+        chat_room: "Salon privé", ph_room: "Nom du salon", join_room: "Rejoindre", ph_room_msg: "Message au salon privé...",
+        chat_global: "Chat général", ph_global: "Message à tous...", send: "Envoyer",
+        white: "Blancs", black: "Noirs", spectator: "Spectateur",
+        status_check: "Échec", status_checkmate: "Échec et mat", status_draw: "Nulle", status_timeout: "Temps écoulé",
+        room_joined: (id, color) => `Salle « ${id} » — Vous jouez ${color}.`,
+        room_state: (color, turn, w, b) => `Vous : ${color} | Tour : ${turn} | B:${w ? "✓" : "…"} N:${b ? "✓" : "…"}`,
+        connected_global: "Connecté au chat général.",
+        nick_set: (n) => `Pseudo défini : ${n}.`,
+        joined_room: (r) => `Salon #${r} rejoint.`,
+        sys_left_match: (n) => `${n} a quitté la partie.`,
+        sys_joined_match: (n, id, c) => `${n} a rejoint « ${id} » (${c}).`,
+        sys_left_room: (n, r) => `${n} a quitté #${r}.`,
+        sys_joined_room: (n, r) => `${n} a rejoint #${r}.`,
+        sys_disconnected: (n) => `${n} s'est déconnecté.`,
+        err_invalid_game_code: "Entrez un code de partie valide.",
+        err_spectator_move: "Les spectateurs ne peuvent pas jouer.",
+        err_not_your_turn: "Attendez votre tour.",
+        err_illegal_move: "Coup illégal."
+      }
+    };
 
-    // --- Tabs & angle units ---
-    const unitSelect = document.getElementById('angle-unit');
-    const toRad = (v) => unitSelect.value === 'deg' ? (v * Math.PI) / 180 : v;
-    const fromRad = (v) => unitSelect.value === 'deg' ? (v * 180) / Math.PI : v;
-    const roundNice = (v) => Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : NaN;
+    let lang = "en";
+    const t = (k) => I18N[lang][k] ?? I18N.en[k] ?? k;
+    const colorLabel = (c) => c === "white" ? t("white") : c === "black" ? t("black") : t("spectator");
 
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        ['soh', 'sine', 'cosine'].forEach(t => {
-          document.getElementById('tab-' + t).classList.toggle('hidden', t !== btn.dataset.tab);
-        });
+    function applyLang() {
+      document.documentElement.lang = lang;
+      document.getElementById("lang-toggle").textContent = lang === "en" ? "FR" : "EN";
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const val = t(el.dataset.i18n);
+        if (typeof val === "string") el.textContent = val;
       });
+      document.querySelectorAll("[data-i18n-ph]").forEach(el => {
+        const val = t(el.dataset.i18nPh);
+        if (typeof val === "string") el.placeholder = val;
+      });
+      if (lastGameState) renderGameState(lastGameState);
+      else if (joinedRoomInfo) {
+        document.getElementById("game-status").textContent =
+          t("room_joined")(joinedRoomInfo.gameId, colorLabel(joinedRoomInfo.color));
+      }
+    }
+
+    document.getElementById("lang-toggle").addEventListener("click", () => {
+      lang = lang === "en" ? "fr" : "en";
+      applyLang();
     });
 
-    // --- SOH-CAH-TOA auto-solver ---
-    const sohInputs = Object.fromEntries(
-      [...document.querySelectorAll('[data-soh]')].map(el => [el.dataset.soh, el])
-    );
-    const manualSoh = new Set();
+    const calcView = document.getElementById("calc-view");
+    const chessView = document.getElementById("chess-view");
+    const showCalc = () => { calcView.classList.remove("hidden"); chessView.classList.add("hidden"); };
+    const toggleView = () => { calcView.classList.toggle("hidden"); chessView.classList.toggle("hidden"); };
+    showCalc();
+    document.getElementById("secret-hotspot").addEventListener("click", toggleView);
+    document.getElementById("back-to-calc").addEventListener("click", showCalc);
 
-    function setField(el, val, isComputed) {
+    const unitSelect = document.getElementById("angle-unit");
+    const toRad = (v) => unitSelect.value === "deg" ? (v * Math.PI) / 180 : v;
+    const fromRad = (v) => unitSelect.value === "deg" ? (v * 180) / Math.PI : v;
+    const roundNice = (v) => Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 : NaN;
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        ["soh", "sine", "cosine"].forEach(tId => document.getElementById("tab-" + tId).classList.toggle("hidden", tId !== btn.dataset.tab));
+      });
+    });
+    const setField = (el, val, isComputed) => {
       if (!Number.isFinite(val) || val <= 0) return;
       el.value = String(roundNice(val));
-      el.classList.toggle('auto-filled', isComputed);
-    }
-
+      el.classList.toggle("auto-filled", isComputed);
+    };
+    const sohInputs = Object.fromEntries([...document.querySelectorAll("[data-soh]")].map(el => [el.dataset.soh, el]));
+    const manualSoh = new Set();
     function solveSoh() {
-      const read = (k) => {
-        const v = parseFloat(sohInputs[k].value);
-        return Number.isFinite(v) && v > 0 ? v : null;
-      };
-      let theta = read('theta'), opp = read('opp'), adj = read('adj'), hyp = read('hyp');
-
-      // Clear previous computed highlights
-      Object.entries(sohInputs).forEach(([k, el]) => {
-        if (!manualSoh.has(k)) { el.value = ''; el.classList.remove('auto-filled'); }
-      });
-
+      const read = (k) => { const v = parseFloat(sohInputs[k].value); return Number.isFinite(v) && v > 0 ? v : null; };
+      let theta = read("theta"), opp = read("opp"), adj = read("adj"), hyp = read("hyp");
+      Object.entries(sohInputs).forEach(([k, el]) => { if (!manualSoh.has(k)) { el.value = ""; el.classList.remove("auto-filled"); } });
       if (opp && hyp && opp < hyp) {
-        if (!manualSoh.has('adj')) adj = Math.sqrt(hyp * hyp - opp * opp);
-        if (!manualSoh.has('theta')) theta = fromRad(Math.asin(opp / hyp));
+        if (!manualSoh.has("adj")) adj = Math.sqrt(hyp * hyp - opp * opp);
+        if (!manualSoh.has("theta")) theta = fromRad(Math.asin(opp / hyp));
       } else if (adj && hyp && adj < hyp) {
-        if (!manualSoh.has('opp')) opp = Math.sqrt(hyp * hyp - adj * adj);
-        if (!manualSoh.has('theta')) theta = fromRad(Math.acos(adj / hyp));
+        if (!manualSoh.has("opp")) opp = Math.sqrt(hyp * hyp - adj * adj);
+        if (!manualSoh.has("theta")) theta = fromRad(Math.acos(adj / hyp));
       } else if (opp && adj) {
-        if (!manualSoh.has('hyp')) hyp = Math.hypot(opp, adj);
-        if (!manualSoh.has('theta')) theta = fromRad(Math.atan2(opp, adj));
+        if (!manualSoh.has("hyp")) hyp = Math.hypot(opp, adj);
+        if (!manualSoh.has("theta")) theta = fromRad(Math.atan2(opp, adj));
       } else if (theta) {
-        const r = toRad(theta);
-        const s = Math.sin(r), c = Math.cos(r), t = Math.tan(r);
-        if (hyp && s > 0) {
-          if (!manualSoh.has('opp')) opp = hyp * s;
-          if (!manualSoh.has('adj')) adj = hyp * c;
-        } else if (opp && s > 0) {
-          if (!manualSoh.has('hyp')) hyp = opp / s;
-          if (t !== 0 && !manualSoh.has('adj')) adj = opp / t;
-        } else if (adj && c > 0) {
-          if (!manualSoh.has('hyp')) hyp = adj / c;
-          if (!manualSoh.has('opp')) opp = adj * t;
-        }
+        const r = toRad(theta), s = Math.sin(r), c = Math.cos(r), tTan = Math.tan(r);
+        if (hyp && s > 0) { if (!manualSoh.has("opp")) opp = hyp * s; if (!manualSoh.has("adj")) adj = hyp * c; }
+        else if (opp && s > 0) { if (!manualSoh.has("hyp")) hyp = opp / s; if (tTan !== 0 && !manualSoh.has("adj")) adj = opp / tTan; }
+        else if (adj && c > 0) { if (!manualSoh.has("hyp")) hyp = adj / c; if (!manualSoh.has("opp")) opp = adj * tTan; }
       }
-
-      if (theta && !manualSoh.has('theta')) setField(sohInputs.theta, theta, true);
-      if (opp && !manualSoh.has('opp')) setField(sohInputs.opp, opp, true);
-      if (adj && !manualSoh.has('adj')) setField(sohInputs.adj, adj, true);
-      if (hyp && !manualSoh.has('hyp')) setField(sohInputs.hyp, hyp, true);
-
-      const status = document.getElementById('soh-status');
-      if (theta) {
-        const r = toRad(theta);
-        status.textContent = `sin=${roundNice(Math.sin(r))} | cos=${roundNice(Math.cos(r))} | tan=${roundNice(Math.tan(r))}`;
-      } else {
-        status.textContent = '';
-      }
+      if (theta && !manualSoh.has("theta")) setField(sohInputs.theta, theta, true);
+      if (opp && !manualSoh.has("opp")) setField(sohInputs.opp, opp, true);
+      if (adj && !manualSoh.has("adj")) setField(sohInputs.adj, adj, true);
+      if (hyp && !manualSoh.has("hyp")) setField(sohInputs.hyp, hyp, true);
+      document.getElementById("soh-status").textContent = theta
+        ? `sin=${roundNice(Math.sin(toRad(theta)))} | cos=${roundNice(Math.cos(toRad(theta)))} | tan=${roundNice(Math.tan(toRad(theta)))}` : "";
     }
+    Object.entries(sohInputs).forEach(([k, el]) => el.addEventListener("input", () => {
+      if (el.value.trim() === "") manualSoh.delete(k); else { manualSoh.add(k); el.classList.remove("auto-filled"); }
+      solveSoh();
+    }));
 
-    Object.entries(sohInputs).forEach(([k, el]) => {
-      el.addEventListener('input', () => {
-        if (el.value.trim() === '') manualSoh.delete(k);
-        else { manualSoh.add(k); el.classList.remove('auto-filled'); }
-        solveSoh();
-      });
-    });
-
-    // --- Shared Triangle Solver (Law of Sines + Law of Cosines) ---
     function solveTriangleGroup(attrName, statusId) {
-      const inputs = Object.fromEntries(
-        [...document.querySelectorAll(`[${attrName}]`)].map(el => [el.getAttribute(attrName), el])
-      );
+      const inputs = Object.fromEntries([...document.querySelectorAll(`[${attrName}]`)].map(el => [el.getAttribute(attrName), el]));
       const manual = new Set();
-
       function run() {
-        const sumAng = unitSelect.value === 'deg' ? 180 : Math.PI;
+        const sumAng = unitSelect.value === "deg" ? 180 : Math.PI;
         const d = {};
-        ['a', 'b', 'c', 'A', 'B', 'C'].forEach(k => {
+        ["a","b","c","A","B","C"].forEach(k => {
           const v = parseFloat(inputs[k].value);
           d[k] = Number.isFinite(v) && v > 0 ? v : null;
-          if (!manual.has(k)) { inputs[k].value = ''; inputs[k].classList.remove('auto-filled'); }
+          if (!manual.has(k)) { inputs[k].value = ""; inputs[k].classList.remove("auto-filled"); }
         });
-
         for (let pass = 0; pass < 6; pass++) {
-          // Angle sum
-          const angKeys = ['A', 'B', 'C'];
-          const knownAngs = angKeys.filter(k => d[k] != null);
+          const knownAngs = ["A","B","C"].filter(k => d[k] != null);
           if (knownAngs.length === 2) {
-            const missing = angKeys.find(k => d[k] == null);
+            const missing = ["A","B","C"].find(k => d[k] == null);
             const rem = sumAng - (d[knownAngs[0]] + d[knownAngs[1]]);
             if (rem > 0) d[missing] = rem;
           }
+          for (const [sOut, s1, s2, ang] of [["c","a","b","C"],["a","b","c","A"],["b","a","c","B"]]) {
+            if (!d[sOut] && d[s1] && d[s2] && d[ang]) {
+              const v = d[s1]**2 + d[s2]**2 - 2*d[s1]*d[s2]*Math.cos(toRad(d[ang]));
+              if (v > 0) d[sOut] = Math.sqrt(v);
+            }
+          }
+          for (const [aOut, s1, s2, sOpp] of [["C","a","b","c"],["A","b","c","a"],["B","a","c","b"]]) {
+            if (!d[aOut] && d[s1] && d[s2] && d[sOpp]) {
+              const cv = (d[s1]**2 + d[s2]**2 - d[sOpp]**2) / (2*d[s1]*d[s2]);
+              if (cv >= -1 && cv <= 1) d[aOut] = fromRad(Math.acos(cv));
+            }
+          }
+          let ratio = null;
+          for (const k of ["a","b","c"]) {
+            const A = k.toUpperCase();
+            if (d[k] && d[A]) { const s = Math.sin(toRad(d[A])); if (s > 0) { ratio = d[k] / s; break; } }
+          }
+          if (ratio) {
+            for (const k of ["a","b","c"]) {
+              const A = k.toUpperCase();
+              if (!d[k] && d[A]) d[k] = ratio * Math.sin(toRad(d[A]));
+              if (!d[A] && d[k]) { const rs = d[k] / ratio; if (rs >= -1 && rs <= 1) d[A] = fromRad(Math.asin(rs)); }
+            }
+          }
+        }
+        Object.entries(inputs).forEach(([k, el]) => { if (d[k] != null && !manual.has(k)) setField(el, d[k], true); });
+        document.getElementById(statusId).textContent = Object.values(d).every(v => v != null) ? t("solved") : "";
+      }
+      Object.entries(inputs).forEach(([k, el]) => el.addEventListener("input", () => {
+        if (el.value.trim() === "") manual.delete(k); else { manual.add(k); el.classList.remove("auto-filled"); }
+        run();
+      }));
+      return { run, clear: () => { manual.clear(); Object.values(inputs).forEach(i => { i.value = ""; i.classList.remove("auto-filled"); }); document.getElementById(statusId).textContent = ""; } };
+    }
+    const sineSolver = solveTriangleGroup("data-tri", "sine-status");
+    const cosSolver = solveTriangleGroup("data-cos", "cosine-status");
+    unitSelect.addEventListener("change", () => { solveSoh(); sineSolver.run(); cosSolver.run(); });
+    document.getElementById("clear-calc").addEventListener("click", () => {
+      manualSoh.clear(); Object.values(sohInputs).forEach(i => { i.value = ""; i.classList.remove("auto-filled"); });
+      document.getElementById("soh-status").textContent = ""; sineSolver.clear(); cosSolver.clear();
+    });
 
-          // Law of cosines: SAS -> side
-          const cos
+    const NEO_BASE = "https://images.chesscomfiles.com/chess-themes/pieces/neo/150";
+    const SVG_PATH = {
+      p: "M22 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm-5 10c-2 3-4 6-5 12h20c-1-6-3-9-5-12-2 1-4 1-5 1s-3 0-5-1zm-7 14v3h24v-3H10z",
+      r: "M12 10v6h4v-3h4v3h4v-3h4v3h4v-6h-3v3h-3v-3h-4v3h-4v-3h-3zm4 8l-2 14h16l-2-14H16zm-6 16v3h24v-3H10z",
+      n: "M29 9c-5 1-11 4-14 10-2 4-1 7 1 9l-5 6h18l-1-5c4-3 7-8 6-15-1-3-2-4-4-5zm-8 5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z",
+      b: "M22 7l-3 4 3 3 3-3-3-4zm-4 9c-4 3-5 9-2 15h12c3-6 2-12-2-15-2 2-6 2-8 0zm-8 18v3h24v-3H10z",
+      q: "M10 14l4 15h16l4-15-7 7-5-11-5 11-7-7zm2 19v4h20v-4H12z",
+      k: "M20 7h4v3h3v4h-3v3h-4v-3h-3v-4h3V7zm-5 13c-3 3-4 7-3 12h20c1-5 0-9-3-12-3 2-11 2-14 0zm-5 14v3h24v-3H10z"
+    };
+    function fallbackSvg(code) {
+      const isWhite = code === code.toUpperCase();
+      const piece = code.toLowerCase();
+      const fill = isWhite ? "#ffffff" : "#111827";
+      const stroke = isWhite ? "#111827" : "#f8fafc";
+      return `<svg viewBox="0 0 44 44"><path d="${SVG_PATH[piece]}" fill="${fill}" stroke="${stroke}" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
+    }
+    function pieceHtml(code) {
+      if (!code) return "";
+      const color = code === code.toUpperCase() ? "w" : "b";
+      const piece = code.toLowerCase();
+      const url = `${NEO_BASE}/${color}${piece}.png`;
+      const fb = fallbackSvg(code).replace(/"/g, "&quot;");
+      return `<img src="${url}" alt="${code}" onerror="this.outerHTML='${fb}'" />`;
+    }
+
+    const socket = io();
+    const esc = (s) => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    const appendMsg = (id, sender, text) => {
+      const log = document.getElementById(id);
+      const d = document.createElement("div"); d.className = "chat-msg";
+      d.innerHTML = `<span>${esc(sender)}:</span> ${esc(text)}`;
+      log.appendChild(d); log.scrollTop = log.scrollHeight;
+    };
+    const appendSys = (id, text) => {
+      const log = document.getElementById(id);
+      const d = document.createElement("div"); d.className = "chat-sys";
+      d.textContent = text; log.appendChild(d); log.scrollTop = log.scrollHeight;
+    };
+
+    const files = ["a","b","c","d","e","f","g","h"];
+    let currentFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    let myColor = "spectator";
+    let turn = "white";
+    let inCheck = false;
+    let timeControlMs = null;
+    let gameOver = false;
+    let selectedSq = null;
+    let joinedRoomInfo = null;
+    let lastGameState = null;
+
+    const fmtClock = (sec) => {
+      if (timeControlMs === null || sec == null) return "∞";
+      return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`;
+    };
+    const fenMatrix = (fen) => fen.split(" ")[0].split("/").map(row => {
+      const out = [];
+      for (const ch of row) {
+        if (/[1-8]/.test(ch)) out.push(...Array(Number(ch)).fill(""));
+        else out.push(ch);
+      }
+      return out;
+    });
+
+    function renderBoard() {
+      const el = document.getElementById("board");
+      el.innerHTML = "";
+      const mat = fenMatrix(currentFen);
+      const flip = myColor === "black";
+
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const r = flip ? 7 - vr : vr;
+          const c = flip ? 7 - vc : vc;
+          const sqName = `${files[c]}${8 - r}`;
+          const code = mat[r][c];
+          const isCheckedKing = inCheck && ((turn === "white" && code === "K") || (turn === "black" && code === "k"));
+
+          const sq = document.createElement("div");
+          sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+          if (selectedSq === sqName) sq.classList.add("sel");
+          if (isCheckedKing) sq.classList.add("in-check");
+          sq.innerHTML = pieceHtml(code);
+          sq.onclick = () => {
+            if (gameOver || (myColor !== "white" && myColor !== "black") || turn !== myColor) return;
+            const myCodeTurn = myColor === "white" ? "w" : "b";
+            const isOwnPiece = code && ((myCodeTurn === "w" && code === code.toUpperCase()) || (myCodeTurn === "b" && code === code.toLowerCase()));
+            if (!selectedSq) { if (isOwnPiece) { selectedSq = sqName; renderBoard(); } }
+            else if (selectedSq === sqName) { selectedSq = null; renderBoard(); }
+            else if (isOwnPiece) { selectedSq = sqName; renderBoard(); }
+            else { socket.emit("chess:move", { from: selectedSq, to: sqName, promotion: "q" }); selectedSq = null; renderBoard(); }
+          };
+          el.appendChild(sq);
+        }
+      }
+    }
+    renderBoard();
+
+    function statusBannerLabel(st) {
+      if (st.statusType === "check") return t("status_check");
+      if (st.statusType === "checkmate") return t("status_checkmate");
+      if (st.statusType === "draw") return t("status_draw");
+      if (st.statusType === "timeout") return t("status_timeout");
+      return null;
+    }
+
+    function renderGameState(st) {
+      lastGameState = st;
+      currentFen = st.fen; turn = st.turn; inCheck = Boolean(st.inCheck);
+      timeControlMs = st.timeControlMs; gameOver = Boolean(st.gameOver);
+
+      const label = statusBannerLabel(st);
+      const alertEl = document.getElementById("board-alert");
+      alertEl.className = "alert-banner";
+      if (label) { alertEl.textContent = label; alertEl.classList.add(`alert-${st.statusType}`); }
+      else alertEl.classList.add("hidden");
+
+      const topEl = document.getElementById("clock-top");
+      const botEl = document.getElementById("clock-bottom");
+      const flip = myColor === "black";
+      const topSide = flip ? "white" : "black";
+      const botSide = flip ? "black" : "white";
+      topEl.textContent = `${colorLabel(topSide)}: ${fmtClock(st.clocks?.[topSide])}`;
+      botEl.textContent = `${colorLabel(botSide)}: ${fmtClock(st.clocks?.[botSide])}`;
+      topEl.classList.toggle("active", !gameOver && turn === topSide);
+      botEl.classList.toggle("active", !gameOver && turn === botSide);
+
+      const players = st.players || {};
+      document.getElementById("game-status").textContent =
+        t("room_state")(colorLabel(myColor), colorLabel(turn), Boolean(players.white), Boolean(players.black));
+
+      renderBoard();
+    }
+
+    const sendNick = () => {
+      const nick = document.getElementById("nickname").value.trim() || "Guest";
+      socket.emit("set:nick", nick);
+      appendSys("global-log", t("nick_set")(nick));
+    };
+    document.getElementById("set-nick").addEventListener("click", sendNick);
+
+    document.getElementById("join-game").addEventListener("click", () => {
+      const gameId = document.getElementById("game-code").value.trim();
+      if (!gameId) { appendSys("opponent-log", t("err_invalid_game_code")); return; }
+      const rawTime = document.getElementById("time-minutes").value;
+      const timeMinutes = rawTime === "infinite" ? null : Number(rawTime);
+      const colorPref = document.getElementById("color-pref").value;
+      socket.emit("chess:join", { gameId, timeMinutes, colorPref });
+    });
+
+    document.getElementById("reset-game").addEventListener("click", () => {
+      socket.emit("chess:reset");
+    });
+
+    const bindChat = (inputId, btnId, eventName) => {
+      const send = () => {
+        const inp = document.getElementById(inputId);
+        const text = inp.value.trim();
+        if (!text) return;
+        socket.emit(eventName, text);
+        inp.value = "";
+      };
+      document.getElementById(btnId).addEventListener("click", send);
+      document.getElementById(inputId).addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
+    };
+    bindChat("opponent-input", "opponent-send", "chat:opponent");
+    bindChat("room-input", "room-send", "chat:room");
+    bindChat("global-input", "global-send", "chat:global");
+
+    document.getElementById("join-room").addEventListener("click", () => {
+      const room = document.getElementById("room-name").value.trim();
+      if (!room) return;
+      socket.emit("room:join", room);
+      appendSys("room-log", t("joined_room")(room));
+    });
+
+    socket.on("connect", () => appendSys("global-log", t("connected_global")));
+    socket.on("chess:joined", ({ gameId, color }) => {
+      myColor = color;
+      joinedRoomInfo = { gameId, color };
+      selectedSq = null;
+      document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
+    });
+    socket.on("chess:state", renderGameState);
+    socket.on("chess:error", (key) => appendSys("opponent-log", t(key) || key));
+    socket.on("chat:global", ({ sender, text }) => appendMsg("global-log", sender, text));
+    socket.on("chat:room", ({ sender, text }) => appendMsg("room-log", sender, text));
+    socket.on("chat:opponent", ({ sender, text }) => appendMsg("opponent-log", sender, text));
+    socket.on("sys:match_left", ({ nick }) => appendSys("opponent-log", t("sys_left_match")(nick)));
+    socket.on("sys:match_joined", ({ nick, gameId, color }) => appendSys("opponent-log", t("sys_joined_match")(nick, gameId, colorLabel(color))));
+    socket.on("sys:room_left", ({ nick, room }) => appendSys("room-log", t("sys_left_room")(nick, room)));
+    socket.on("sys:room_joined", ({ nick, room }) => appendSys("room-log", t("sys_joined_room")(nick, room)));
+    socket.on("sys:disconnected", ({ nick }) => appendSys("global-log", t("sys_disconnected")(nick)));
+  </script>
+</body>
+</html>
