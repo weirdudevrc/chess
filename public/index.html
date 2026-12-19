@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Multiplayer Chess</title>
+  <style>
+    :root {
+      --bg: #121417;
+      --panel: #1b1f24;
+      --border: #2d333b;
+      --text: #e6edf3;
+      --muted: #9da7b3;
+      --accent: #3b82f6;
+      --light-sq: #ebecd0;
+      --dark-sq: #779556;
+      --select: rgba(255, 255, 50, 0.55);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 16px;
+    }
+    .layout {
+      max-width: 1060px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1fr 360px;
+      gap: 16px;
+    }
+    @media (max-width: 860px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 12px;
+      align-items: center;
+    }
+    input, button {
+      background: #0d1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 14px;
+    }
+    button {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: #262c36;
+      border-color: var(--border);
+    }
+    .status {
+      font-size: 13px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+    .board {
+      width: 100%;
+      max-width: 520px;
+      aspect-ratio: 1 / 1;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(8, 1fr);
+      border: 2px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+      user-select: none;
+    }
+    .sq {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(28px, 5.5vw, 48px);
+      cursor: pointer;
+      position: relative;
+    }
+    .sq.light { background: var(--light-sq); color: #111; }
+    .sq.dark { background: var(--dark-sq); color: #111; }
+    .sq.selected { box-shadow: inset 0 0 0 4px var(--select); }
+
+    .tabs {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .tab {
+      flex: 1;
+      background: #262c36;
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .messages {
+      height: 390px;
+      overflow-y: auto;
+      background: #0d1117;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .msg .sender { font-weight: 700; margin-right: 6px; }
+    .msg.system { color: var(--muted); font-style: italic; }
+    .chat-form {
+      display: flex;
+      gap: 6px;
+    }
+    .chat-form input { flex: 1; }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <div class="card">
+      <div class="topbar">
+        <input id="nickInput" placeholder="Nickname" maxlength="24" style="width:140px" />
+        <button id="setNickBtn" class="secondary">Set Name</button>
+        <input id="roomInput" placeholder="Private room name" maxlength="32" style="width:170px" />
+        <button id="joinRoomBtn">Join Room</button>
+        <button id="resetBoardBtn" class="secondary">Reset Board</button>
+      </div>
+      <div id="status" class="status">Connected to General Chat. Join a room name to play chess.</div>
+      <div id="board" class="board"></div>
+    </div>
+
+    <div class="card">
+      <div class="tabs">
+        <button class="tab active" data-tab="global">General</button>
+        <button class="tab" data-tab="room">Room</button>
+        <button class="tab" data-tab="opponent">Opponent</button>
+      </div>
+      <div id="messages" class="messages"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" placeholder="Message General chat..." autocomplete="off" />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+
+    const GLYPHS = {
+      K: "♔", Q: "♕", R: "♖", B: "♗", N: "♘", P: "♙",
+      k: "♚", q: "♛", r: "♜", b: "♝", n: "♞", p: "♟",
+    };
+
+    const START_ROWS = [
+      ["r","n","b","q","k","b","n","r"],
+      ["p","p","p","p","p","p","p","p"],
+      ["","","","","","","",""],
+      ["","","","","","","",""],
+      ["","","","","","","",""],
+      ["","","","","","","",""],
+      ["P","P","P","P","P","P","P","P"],
+      ["R","N","B","Q","K","B","N","R"],
+    ];
+
+    let boardState = START_ROWS.map(r => [...r]);
+    let selected = null;
+    let myColor = null;
+    let currentRoom = null;
+    let activeTab = "global";
+
+    const logs = { global: [], room: [], opponent: [] };
+
+    const boardEl = document.getElementById("board");
+    const statusEl = document.getElementById("status");
+    const messagesEl = document.getElementById("messages");
+    const chatInputEl = document.getElementById("chatInput");
+
+    function fenToBoard(fen) {
+      const placement = fen.split(" ")[0];
+      return placement.split("/").map(row => {
+        const out = [];
+        for (const ch of row) {
+          if (/[1-8]/.test(ch)) {
+            for (let i = 0; i < Number(ch); i++) out.push("");
+          } else {
+            out.push(ch);
+          }
+        }
+        return out;
+      });
+    }
+
+    function boardToFenPlacement(grid) {
+      return grid.map(row => {
+        let out = "", empty = 0;
+        for (const cell of row) {
+          if (!cell) empty++;
+          else {
+            if (empty) { out += empty; empty = 0; }
+            out += cell;
+          }
+        }
+        if (empty) out += empty;
+        return out;
+      }).join("/");
+    }
+
+    function renderBoard() {
+      boardEl.innerHTML = "";
+      const flip = myColor === "black";
+      for (let vr = 0; vr < 8; vr++) {
+        for (let vc = 0; vc < 8; vc++) {
+          const r = flip ? 7 - vr : vr;
+          const c = flip ? 7 - vc : vc;
+          const sq = document.createElement("div");
+          sq.className = `sq ${(r + c) % 2 === 0 ? "light" : "dark"}`;
+          if (selected && selected.r === r && selected.c === c) {
+            sq.classList.add("selected");
+          }
+          const piece = boardState[r][c];
+          if (piece) sq.textContent = GLYPHS[piece] || "";
+          sq.addEventListener("click", () => handleSquareClick(r, c));
+          boardEl.appendChild(sq);
+        }
+      }
+    }
+
+    function handleSquareClick(r, c) {
+      if (!currentRoom) {
+        statusEl.textContent = "Join a private room first to move pieces.";
+        return;
+      }
+      const piece = boardState[r][c];
+      if (!selected) {
+        if (!piece) return;
+        selected = { r, c };
+        renderBoard();
+        return;
+      }
+      if (selected.r === r && selected.c === c) {
+        selected = null;
+        renderBoard();
+        return;
+      }
+      const moving = boardState[selected.r][selected.c];
+      boardState[r][c] = moving;
+      boardState[selected.r][selected.c] = "";
+      const movePayload = {
+        from: selected,
+        to: { r, c },
+        fen: `${boardToFenPlacement(boardState)} w - - 0 1`,
+      };
+      selected = null;
+      renderBoard();
+      socket.emit("chess:move", movePayload);
+    }
+
+    function renderMessages() {
+      messagesEl.innerHTML = "";
+      for (const item of logs[activeTab]) {
+        const div = document.createElement("div");
+        div.className = `msg ${item.system ? "system" : ""}`;
+        if (item.system) {
+          div.textContent = item.text;
+        } else {
+          div.innerHTML = `<span class="sender">${escapeHtml(item.sender)}:</span>${escapeHtml(item.text)}`;
+        }
+        messagesEl.appendChild(div);
+      }
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function pushLog(channel, entry) {
+      if (!logs[channel]) return;
+      logs[channel].push(entry);
+      if (channel === activeTab) renderMessages();
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b === btn));
+        const labels = {
+          global: "Message General chat...",
+          room: currentRoom ? `Message room "${currentRoom}"...` : "Join a room to use Room chat...",
+          opponent: currentRoom ? "Message your opponent..." : "Join a room to message Opponent...",
+        };
+        chatInputEl.placeholder = labels[activeTab];
+        renderMessages();
+      });
+    });
+
+    document.getElementById("setNickBtn").addEventListener("click", () => {
+      const val = document.getElementById("nickInput").value.trim();
+      if (val) socket.emit("profile:set", val);
+    });
+
+    document.getElementById("joinRoomBtn").addEventListener("click", () => {
+      const room = document.getElementById("roomInput").value.trim();
+      if (room) socket.emit("room:join", room);
+    });
+
+    document.getElementById("resetBoardBtn").addEventListener("click", () => {
+      boardState = START_ROWS.map(r => [...r]);
+      selected = null;
+      renderBoard();
+      socket.emit("chess:reset");
+    });
+
+    document.getElementById("chatForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = chatInputEl.value.trim();
+      if (!text) return;
+      if (activeTab === "global") socket.emit("chat:global", text);
+      if (activeTab === "room") socket.emit("chat:room", text);
+      if (activeTab === "opponent") socket.emit("chat:opponent", text);
+      chatInputEl.value = "";
+    });
+
+    socket.on("chat:history", (data) => {
+      if (data.system) pushLog(data.channel, { system: true, text: data.system });
+    });
+
+    socket.on("profile:updated", ({ nickname }) => {
+      pushLog("global", { system: true, text: `Your nickname is now ${nickname}.` });
+    });
+
+    socket.on("room:error", (msg) => {
+      statusEl.textContent = msg;
+    });
+
+    socket.on("room:joined", ({ room, color, fen, playerCount }) => {
+      currentRoom = room;
+      myColor = color;
+      boardState = fenToBoard(fen);
+      selected = null;
+      renderBoard();
+      statusEl.textContent = `Room "${room}" · You are ${color} (${playerCount}/2 players)`;
+      pushLog("room", { system: true, text: `Joined room "${room}" as ${color}.` });
+      pushLog("opponent", { system: true, text: `Connected to opponent channel in "${room}".` });
+    });
+
+    socket.on("chat:message", (msg) => {
+      pushLog(msg.channel, { sender: msg.sender, text: msg.text });
+    });
+
+    socket.on("chat:system", (msg) => {
+      pushLog(msg.channel, { system: true, text: msg.text });
+    });
+
+    socket.on("chess:move", (moveData) => {
+      if (moveData.fen) boardState = fenToBoard(moveData.fen);
+      renderBoard();
+    });
+
+    socket.on("chess:reset", ({ fen }) => {
+      boardState = fenToBoard(fen);
+      selected = null;
+      renderBoard();
+      pushLog("room", { system: true, text: "Board reset." });
+    });
+
+    renderBoard();
+  </script>
+</body>
+</html>
