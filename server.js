@@ -10,12 +10,11 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 const GLOBAL_ROOM = "global";
 
-// Serve static files from /public (we'll create public/index.html next)
 app.use(express.static(path.join(__dirname, "public")));
 
-// Lightweight in-memory state (resets if Render restarts)
-const rooms = new Map();     // roomName -> { players: [socketId, ...], fen: string }
-const socketMeta = new Map(); // socketId -> { nickname, room, matchId }
+// Separate state for 2-player Chess Games vs. multi-user Private Chat Rooms
+const games = new Map();      // gameId -> { players: [socketId, ...], fen: string }
+const socketMeta = new Map(); // socketId -> { nickname, gameId, chatRoom }
 
 const INITIAL_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
@@ -25,7 +24,7 @@ function sanitizeName(raw, fallback) {
   return cleaned || fallback;
 }
 
-function sanitizeRoom(raw) {
+function sanitizeId(raw) {
   if (typeof raw !== "string") return "";
   return raw.trim().toLowerCase().replace(/[^a-z0-9-_]/g, "").slice(0, 32);
 }
@@ -33,18 +32,17 @@ function sanitizeRoom(raw) {
 io.on("connection", (socket) => {
   socketMeta.set(socket.id, {
     nickname: `Guest-${socket.id.slice(0, 4)}`,
-    room: null,
-    matchId: null,
+    gameId: null,
+    chatRoom: null,
   });
 
-  // Everyone joins General Chat automatically
+  // 1) Everyone joins General Chat automatically
   socket.join(GLOBAL_ROOM);
   socket.emit("chat:history", {
     channel: "global",
     system: "Connected to General Chat.",
   });
 
-  // Set or update display name
   socket.on("profile:set", (rawName) => {
     const meta = socketMeta.get(socket.id);
     if (!meta) return;
@@ -52,7 +50,6 @@ io.on("connection", (socket) => {
     socket.emit("profile:updated", { nickname: meta.nickname });
   });
 
-  // 1) General Chat (everyone on the site)
   socket.on("chat:global", (rawText) => {
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
@@ -65,134 +62,171 @@ io.on("connection", (socket) => {
     });
   });
 
-  // 2) Join or create a private room by name
-  socket.on("room:join", (rawRoomName) => {
-    const roomName = sanitizeRoom(rawRoomName);
-    if (!roomName) {
-      socket.emit("room:error", "Enter a valid room name (letters, numbers, - or _).");
+  // 2) CHESS GAME + OPPONENT CHAT (2-player match)
+  socket.on("game:join", (rawGameId) => {
+    const gameId = sanitizeId(rawGameId);
+    if (!gameId) {
+      socket.emit("game:error", "Enter a valid Game Code (letters, numbers, - or _).");
       return;
     }
 
     const meta = socketMeta.get(socket.id);
     if (!meta) return;
 
-    // Leave previous private room if already in one
-    if (meta.room) {
-      const prevSocketRoom = `room:${meta.room}`;
-      socket.leave(prevSocketRoom);
-      const prevRoom = rooms.get(meta.room);
-      if (prevRoom) {
-        prevRoom.players = prevRoom.players.filter((id) => id !== socket.id);
-        io.to(prevSocketRoom).emit("chat:system", {
-          channel: "room",
-          text: `${meta.nickname} left room "${meta.room}".`,
+    // Leave previous game if in one
+    if (meta.gameId) {
+      const prevChannel = `game:${meta.gameId}`;
+      socket.leave(prevChannel);
+      const prevGame = games.get(meta.gameId);
+      if (prevGame) {
+        prevGame.players = prevGame.players.filter((id) => id !== socket.id);
+        io.to(prevChannel).emit("chat:system", {
+          channel: "opponent",
+          text: `${meta.nickname} left the chess match.`,
         });
-        if (prevRoom.players.length === 0) rooms.delete(meta.room);
+        if (prevGame.players.length === 0) games.delete(meta.gameId);
       }
     }
 
-    // Create room if it doesn't exist yet
-    if (!rooms.has(roomName)) {
-      rooms.set(roomName, { players: [], fen: INITIAL_FEN });
+    if (!games.has(gameId)) {
+      games.set(gameId, { players: [], fen: INITIAL_FEN });
     }
-    const roomData = rooms.get(roomName);
+    const gameData = games.get(gameId);
 
-    if (roomData.players.length >= 2 && !roomData.players.includes(socket.id)) {
-      socket.emit("room:error", `Room "${roomName}" already has 2 players.`);
+    if (gameData.players.length >= 2 && !gameData.players.includes(socket.id)) {
+      socket.emit("game:error", `Game "${gameId}" already has 2 players.`);
       return;
     }
 
-    if (!roomData.players.includes(socket.id)) {
-      roomData.players.push(socket.id);
+    if (!gameData.players.includes(socket.id)) {
+      gameData.players.push(socket.id);
     }
 
-    const socketRoom = `room:${roomName}`;
-    socket.join(socketRoom);
-    meta.room = roomName;
-    meta.matchId = socketRoom;
+    const gameChannel = `game:${gameId}`;
+    socket.join(gameChannel);
+    meta.gameId = gameId;
 
-    const color = roomData.players[0] === socket.id ? "white" : "black";
-    socket.emit("room:joined", {
-      room: roomName,
+    const color = gameData.players[0] === socket.id ? "white" : "black";
+    socket.emit("game:joined", {
+      gameId,
       color,
-      fen: roomData.fen,
-      playerCount: roomData.players.length,
+      fen: gameData.fen,
+      playerCount: gameData.players.length,
     });
 
-    io.to(socketRoom).emit("chat:system", {
-      channel: "room",
-      text: `${meta.nickname} joined room "${roomName}" (${color}).`,
-    });
-  });
-
-  // 3) Private Room Chat (everyone with the same room name)
-  socket.on("chat:room", (rawText) => {
-    const meta = socketMeta.get(socket.id);
-    if (!meta || !meta.room) return;
-    const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
-    if (!text) return;
-
-    io.to(`room:${meta.room}`).emit("chat:message", {
-      channel: "room",
-      room: meta.room,
-      sender: meta.nickname,
-      text,
-      time: new Date().toISOString(),
+    io.to(gameChannel).emit("chat:system", {
+      channel: "opponent",
+      text: `${meta.nickname} joined game "${gameId}" as ${color}.`,
     });
   });
 
-  // 4) Opponent Chat (direct match channel; can also be used for 1v1 smack talk)
   socket.on("chat:opponent", (rawText) => {
     const meta = socketMeta.get(socket.id);
-    if (!meta || !meta.matchId) return;
+    if (!meta || !meta.gameId) return;
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
 
-    io.to(meta.matchId).emit("chat:message", {
+    io.to(`game:${meta.gameId}`).emit("chat:message", {
       channel: "opponent",
-      room: meta.room,
       sender: meta.nickname,
       text,
       time: new Date().toISOString(),
     });
   });
 
-  // Chess move sync inside the active room
-  socket.on("chess:move", (moveData) => {
-    const meta = socketMeta.get(socket.id);
-    if (!meta || !meta.room || !moveData) return;
-
-    const roomData = rooms.get(meta.room);
-    if (roomData && typeof moveData.fen === "string") {
-      roomData.fen = moveData.fen;
+  // 3) STANDALONE PRIVATE CHAT ROOM (Unlimited users, separate from chess)
+  socket.on("chatroom:join", (rawRoomName) => {
+    const roomName = sanitizeId(rawRoomName);
+    if (!roomName) {
+      socket.emit("chat:system", {
+        channel: "room",
+        text: "Enter a valid room name (letters, numbers, - or _).",
+      });
+      return;
     }
 
-    socket.to(`room:${meta.room}`).emit("chess:move", moveData);
+    const meta = socketMeta.get(socket.id);
+    if (!meta) return;
+
+    // Leave previous private chat room if in one
+    if (meta.chatRoom) {
+      const prevChannel = `chatroom:${meta.chatRoom}`;
+      socket.leave(prevChannel);
+      io.to(prevChannel).emit("chat:system", {
+        channel: "room",
+        text: `${meta.nickname} left #${meta.chatRoom}.`,
+      });
+    }
+
+    const roomChannel = `chatroom:${roomName}`;
+    socket.join(roomChannel);
+    meta.chatRoom = roomName;
+
+    socket.emit("chatroom:joined", { roomName });
+    io.to(roomChannel).emit("chat:system", {
+      channel: "room",
+      text: `${meta.nickname} joined private room #${roomName}.`,
+    });
+  });
+
+  socket.on("chat:room", (rawText) => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.chatRoom) return;
+    const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
+    if (!text) return;
+
+    io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", {
+      channel: "room",
+      sender: meta.nickname,
+      text,
+      time: new Date().toISOString(),
+    });
+  });
+
+  // Chess move & reset events (tied strictly to gameId)
+  socket.on("chess:move", (moveData) => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.gameId || !moveData) return;
+
+    const gameData = games.get(meta.gameId);
+    if (gameData && typeof moveData.fen === "string") {
+      gameData.fen = moveData.fen;
+    }
+
+    socket.to(`game:${meta.gameId}`).emit("chess:move", moveData);
   });
 
   socket.on("chess:reset", () => {
     const meta = socketMeta.get(socket.id);
-    if (!meta || !meta.room) return;
-    const roomData = rooms.get(meta.room);
-    if (roomData) {
-      roomData.fen = INITIAL_FEN;
+    if (!meta || !meta.gameId) return;
+    const gameData = games.get(meta.gameId);
+    if (gameData) {
+      gameData.fen = INITIAL_FEN;
     }
-    io.to(`room:${meta.room}`).emit("chess:reset", { fen: INITIAL_FEN });
+    io.to(`game:${meta.gameId}`).emit("chess:reset", { fen: INITIAL_FEN });
   });
 
   socket.on("disconnect", () => {
     const meta = socketMeta.get(socket.id);
-    if (meta && meta.room) {
-      const socketRoom = `room:${meta.room}`;
-      const roomData = rooms.get(meta.room);
-      if (roomData) {
-        roomData.players = roomData.players.filter((id) => id !== socket.id);
-        if (roomData.players.length === 0) rooms.delete(meta.room);
+    if (meta) {
+      if (meta.gameId) {
+        const gameChannel = `game:${meta.gameId}`;
+        const gameData = games.get(meta.gameId);
+        if (gameData) {
+          gameData.players = gameData.players.filter((id) => id !== socket.id);
+          if (gameData.players.length === 0) games.delete(meta.gameId);
+        }
+        io.to(gameChannel).emit("chat:system", {
+          channel: "opponent",
+          text: `${meta.nickname} disconnected from the match.`,
+        });
       }
-      io.to(socketRoom).emit("chat:system", {
-        channel: "room",
-        text: `${meta.nickname} disconnected.`,
-      });
+      if (meta.chatRoom) {
+        io.to(`chatroom:${meta.chatRoom}`).emit("chat:system", {
+          channel: "room",
+          text: `${meta.nickname} disconnected.`,
+        });
+      }
     }
     socketMeta.delete(socket.id);
   });
