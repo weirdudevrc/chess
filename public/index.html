@@ -588,8 +588,7 @@
 
     const sendNick = () => {
       const nick = document.getElementById("nickname").value.trim() || "Guest";
-      socket.emit("set:nick", nick);
-      appendSys("global-log", t("nick_set")(nick));
+      socket.emit("profile:set", nick);
     };
     document.getElementById("set-nick").addEventListener("click", sendNick);
 
@@ -599,7 +598,7 @@
       const rawTime = document.getElementById("time-minutes").value;
       const timeMinutes = rawTime === "infinite" ? null : Number(rawTime);
       const colorPref = document.getElementById("color-pref").value;
-      socket.emit("chess:join", { gameId, timeMinutes, colorPref });
+      socket.emit("game:join", { gameId, timeMinutes, colorPref });
     });
 
     document.getElementById("reset-game").addEventListener("click", () => {
@@ -624,27 +623,44 @@
     document.getElementById("join-room").addEventListener("click", () => {
       const room = document.getElementById("room-name").value.trim();
       if (!room) return;
-      socket.emit("room:join", room);
-      appendSys("room-log", t("joined_room")(room));
+      socket.emit("chatroom:join", room);
     });
 
+    const logForChannel = (ch) =>
+      ch === "opponent" ? "opponent-log" : ch === "room" ? "room-log" : "global-log";
+
     socket.on("connect", () => appendSys("global-log", t("connected_global")));
-    socket.on("chess:joined", ({ gameId, color }) => {
+    socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
+    socket.on("game:joined", ({ gameId, color }) => {
       myColor = color;
       joinedRoomInfo = { gameId, color };
       selectedSq = null;
       document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
     });
-    socket.on("chess:state", renderGameState);
-    socket.on("chess:error", (key) => appendSys("opponent-log", t(key) || key));
-    socket.on("chat:global", ({ sender, text }) => appendMsg("global-log", sender, text));
-    socket.on("chat:room", ({ sender, text }) => appendMsg("room-log", sender, text));
-    socket.on("chat:opponent", ({ sender, text }) => appendMsg("opponent-log", sender, text));
-    socket.on("sys:match_left", ({ nick }) => appendSys("opponent-log", t("sys_left_match")(nick)));
-    socket.on("sys:match_joined", ({ nick, gameId, color }) => appendSys("opponent-log", t("sys_joined_match")(nick, gameId, colorLabel(color))));
-    socket.on("sys:room_left", ({ nick, room }) => appendSys("room-log", t("sys_left_room")(nick, room)));
-    socket.on("sys:room_joined", ({ nick, room }) => appendSys("room-log", t("sys_joined_room")(nick, room)));
-    socket.on("sys:disconnected", ({ nick }) => appendSys("global-log", t("sys_disconnected")(nick)));
+    socket.on("game:state", (st) => {
+      renderGameState({ ...st, players: st.seats });
+    });
+    socket.on("game:errorCode", (code) => {
+      const key = "err_" + code;
+      appendSys("opponent-log", t(key) || code);
+    });
+    socket.on("chatroom:joined", ({ roomName }) => {
+      appendSys("room-log", t("joined_room")(roomName));
+    });
+    socket.on("chat:history", ({ channel, code }) => {
+      if (code === "connected_global") appendSys(logForChannel(channel), t("connected_global"));
+    });
+    socket.on("chat:message", ({ channel, sender, text }) => {
+      appendMsg(logForChannel(channel), sender, text);
+    });
+    socket.on("chat:system", ({ channel, code, nickname, gameId, color, roomName }) => {
+      const target = logForChannel(channel);
+      if (code === "left_match") appendSys(target, t("sys_left_match")(nickname));
+      else if (code === "joined_match") appendSys(target, t("sys_joined_match")(nickname, gameId, colorLabel(color)));
+      else if (code === "left_room") appendSys(target, t("sys_left_room")(nickname, roomName));
+      else if (code === "joined_room") appendSys(target, t("sys_joined_room")(nickname, roomName));
+      else if (code === "disconnected") appendSys(target, t("sys_disconnected")(nickname));
+    });
   </script>
 </body>
 </html>
