@@ -920,33 +920,84 @@
     }
   });
 
+  function placeCaretAtEnd(el) {
+    const sel = window.getSelection();
+    if (!sel || !el) return;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }
+
+  function cleanSupZwsp(sup) {
+    if (!sup) return;
+    for (const node of [...sup.childNodes]) {
+      if (node.nodeType === 3 && node.nodeValue.includes("\u200B")) {
+        const cleaned = node.nodeValue.replace(/\u200B/g, "");
+        if (cleaned.length > 0) node.nodeValue = cleaned;
+      }
+    }
+  }
+
+  editor?.addEventListener("beforeinput", (e) => {
+    if (e.data === "^") {
+      e.preventDefault();
+      expMode = true;
+      syncExpToggle();
+      insertSupAtCaret("");
+      return;
+    }
+    if (!expMode || !editor || !e.data) return;
+
+    // Space exits exponent mode cleanly back to baseline
+    if (e.data === " ") {
+      e.preventDefault();
+      expMode = false;
+      syncExpToggle();
+      exitSupToNormal();
+      return;
+    }
+
+    // Keep digits, signs, and variables inside the active <sup> without clobbering caret
+    const sup = getActiveSup();
+    if (sup) {
+      cleanSupZwsp(sup);
+      return;
+    }
+
+    if (/^[0-9a-zA-Z+\-*/().]$/.test(e.data)) {
+      const sel = window.getSelection();
+      const prev = sel?.rangeCount ? sel.getRangeAt(0).startContainer.previousElementSibling : null;
+      if (prev && prev.tagName === "SUP") {
+        e.preventDefault();
+        cleanSupZwsp(prev);
+        prev.textContent = (prev.textContent || "").replace(/\u200B/g, "") + e.data;
+        placeCaretAtEnd(prev);
+      }
+    }
+  });
+
   editor?.addEventListener("input", () => {
     if (!expMode || !editor) return;
-    // Strip zero-width markers once real text is inside
-    editor.querySelectorAll("sup").forEach((sup) => {
-      if (sup.textContent.length > 1 && sup.textContent.includes("\u200B")) {
-        sup.textContent = sup.textContent.replace(/\u200B/g, "");
-      }
-    });
     const sup = getActiveSup();
-    if (sup) return;
-    // If browser kicked caret out of <sup> on mobile/desktop, pull trailing digit/sign back in
-    const sel = window.getSelection();
-    if (!sel || !sel.rangeCount) return;
-    const r = sel.getRangeAt(0);
-    const container = r.startContainer;
-    if (container.nodeType === 3 && r.startOffset > 0) {
-      const prev = container.previousElementSibling;
-      if (prev && prev.tagName === "SUP") {
-        const typed = container.textContent.slice(0, r.startOffset);
-        if (/^[0-9+-]+$/.test(typed)) {
-          prev.textContent = prev.textContent.replace(/\u200B/g, "") + typed;
-          container.textContent = container.textContent.slice(r.startOffset);
-          const nr = document.createRange();
-          nr.setStart(prev.firstChild || prev, (prev.textContent || "").length);
-          nr.collapse(true);
-          sel.removeAllRanges();
-          sel.addRange(nr);
+    if (sup) {
+      // Only remove \u200B from text nodes that already have real characters, without resetting selection
+      for (const node of [...sup.childNodes]) {
+        if (node.nodeType === 3 && node.nodeValue.length > 1 && node.nodeValue.includes("\u200B")) {
+          const sel = window.getSelection();
+          const offset = sel?.rangeCount ? sel.getRangeAt(0).startOffset : null;
+          const beforeLen = node.nodeValue.length;
+          node.nodeValue = node.nodeValue.replace(/\u200B/g, "");
+          if (offset !== null && sel.getRangeAt(0).startContainer === node) {
+            const delta = beforeLen - node.nodeValue.length;
+            const nextOffset = Math.max(0, Math.min(node.nodeValue.length, offset - delta));
+            const r = document.createRange();
+            r.setStart(node, nextOffset);
+            r.collapse(true);
+            sel.removeAllRanges();
+            sel.addRange(r);
+          }
         }
       }
     }
