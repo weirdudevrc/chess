@@ -356,6 +356,74 @@
       font-weight: 700;
     }
 
+      #god-dock {
+      display: none;
+      position: fixed;
+      top: 50%;
+      left: 12px;
+      transform: translateY(-50%);
+      z-index: 9500;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 10px;
+      background: var(--panel);
+      border: 1px solid #233856;
+      box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+      user-select: none;
+    }
+    body.god-mode-active #god-dock { display: flex; }
+    @media (max-width: 1180px) {
+      body.god-mode-active #god-dock { display: none; }
+    }
+    .god-dock-row {
+      display: grid;
+      grid-template-columns: repeat(2, 38px);
+      gap: 4px;
+    }
+    .god-dock-btn {
+      width: 38px;
+      height: 38px;
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.6);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+    }
+    .god-dock-btn.active {
+      outline: 2px solid #facc15;
+      background: rgba(250, 204, 21, 0.2);
+    }
+    .god-dock-btn img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+    .god-dock-clear {
+      grid-column: span 2;
+      height: 28px;
+      border-radius: 6px;
+      border: 1px dashed rgba(248, 113, 113, 0.75);
+      background: rgba(239, 68, 68, 0.16);
+      color: #fca5a5;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .god-dock-clear.active { outline: 2px solid #f87171; }
+    #god-dock-ghost {
+      display: none;
+      position: fixed;
+      width: 44px;
+      height: 44px;
+      pointer-events: none;
+      z-index: 10005;
+      transform: translate(-50%, -50%);
+    }
   </style>
 </head>
 <body>
@@ -1670,5 +1738,147 @@
   hook();
 })();
 </script>
+  <aside id="god-dock" aria-label="God Mode Piece Palette"></aside>
+  <div id="god-dock-ghost" aria-hidden="true"></div>
+  <script>
+  (function () {
+    const dock = document.getElementById("god-dock");
+    const ghost = document.getElementById("god-dock-ghost");
+    const godBtn = document.getElementById("god-mode-toggle");
+    if (!dock) return;
+
+    const types = ["k", "q", "r", "b", "n", "p"];
+    const glyphs = {
+      wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+      bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
+    };
+
+    let selected = null; // { color, type } (type === null means remove)
+    let dragPiece = null;
+
+    const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+    function syncActiveClass() {
+      document.body.classList.toggle("god-mode-active", Boolean(window.godModeEnabled || godBtn?.classList.contains("active")));
+    }
+    setInterval(syncActiveClass, 250);
+
+    function setPieceVisual(el, color, type) {
+      el.innerHTML = "";
+      if (!type) {
+        el.textContent = "✕";
+        return;
+      }
+      const key = color + type;
+      const src =
+        (typeof pieceUrl === "function" && pieceUrl(key)) ||
+        (window.NEO_PIECE_URLS && window.NEO_PIECE_URLS[key]) ||
+        null;
+      if (src) {
+        const img = document.createElement("img");
+        img.src = src;
+        img.alt = key;
+        img.onerror = () => { img.remove(); el.textContent = glyphs[key] || key; };
+        el.appendChild(img);
+      } else {
+        el.textContent = glyphs[key] || key;
+        el.style.fontSize = "24px";
+      }
+    }
+
+    function clearPick() {
+      selected = null;
+      dock.querySelectorAll(".active").forEach((n) => n.classList.remove("active"));
+    }
+
+    function build() {
+      dock.innerHTML = "";
+      for (const color of ["w", "b"]) {
+        const row = document.createElement("div");
+        row.className = "god-dock-row";
+        for (const type of types) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "god-dock-btn";
+          setPieceVisual(btn, color, type);
+
+          btn.addEventListener("click", () => {
+            const same = selected && selected.color === color && selected.type === type;
+            clearPick();
+            if (!same) {
+              selected = { color, type };
+              btn.classList.add("active");
+            }
+          });
+
+          btn.addEventListener("pointerdown", (e) => {
+            if (!document.body.classList.contains("god-mode-active") || e.button !== 0) return;
+            dragPiece = { color, type };
+            if (ghost) {
+              setPieceVisual(ghost, color, type);
+              ghost.style.display = "block";
+              ghost.style.left = e.clientX + "px";
+              ghost.style.top = e.clientY + "px";
+            }
+          });
+
+          row.appendChild(btn);
+        }
+        dock.appendChild(row);
+      }
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "god-dock-clear";
+      del.textContent = "Remove";
+      del.addEventListener("click", () => {
+        const same = selected && selected.type === null;
+        clearPick();
+        if (!same) {
+          selected = { color: null, type: null };
+          del.classList.add("active");
+        }
+      });
+      dock.appendChild(del);
+    }
+
+    function sqFromPoint(x, y) {
+      const el = document.elementFromPoint(x, y)?.closest?.("[data-sq], [data-square], .square");
+      if (!el) return null;
+      const sq = (el.dataset?.sq || el.dataset?.square || el.getAttribute("data-square") || "").toLowerCase();
+      return /^[a-h][1-8]$/.test(sq) ? sq : null;
+    }
+
+    document.addEventListener("pointermove", (e) => {
+      if (!dragPiece || !ghost) return;
+      ghost.style.left = e.clientX + "px";
+      ghost.style.top = e.clientY + "px";
+    });
+
+    document.addEventListener("pointerup", (e) => {
+      if (!dragPiece) return;
+      const piece = dragPiece;
+      dragPiece = null;
+      if (ghost) ghost.style.display = "none";
+      const sq = sqFromPoint(e.clientX, e.clientY);
+      if (sq) {
+        getSocket()?.emit("admin:placePiece", { square: sq, color: piece.color, type: piece.type });
+        clearPick();
+      }
+    }, true);
+
+    document.addEventListener("pointerdown", (e) => {
+      if (!document.body.classList.contains("god-mode-active") || !selected) return;
+      if (e.target.closest?.("#god-dock")) return;
+      const sq = sqFromPoint(e.clientX, e.clientY);
+      if (!sq) return;
+      getSocket()?.emit("admin:placePiece", { square: sq, color: selected.color, type: selected.type });
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+
+    build();
+  })();
+  </script>
 </body>
 </html>
