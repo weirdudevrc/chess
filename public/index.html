@@ -360,7 +360,7 @@
       display: none;
       position: fixed;
       top: 50%;
-      left: 12px;
+      left: max(8px, calc(50vw - 560px));
       transform: translateY(-50%);
       z-index: 9500;
       flex-direction: column;
@@ -373,7 +373,7 @@
       user-select: none;
     }
     body.god-mode-active #god-dock { display: flex; }
-    @media (max-width: 1180px) {
+    @media (max-width: 1360px) {
       body.god-mode-active #god-dock { display: none; }
     }
     .god-dock-row {
