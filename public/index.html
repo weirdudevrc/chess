@@ -272,6 +272,48 @@
       gap: 8px;
     }
 
+  
+    :root[data-theme="blue"] {
+      --bg: #0b1320; --panel: #132238; --panel-2: #0e1a2b; --text: #e6eef8; --muted: #8ea4bf; --accent: #3b82f6; --danger: #ef4444;
+    }
+    :root[data-theme="white"] {
+      --bg: #eef2f6; --panel: #ffffff; --panel-2: #e2e8f0; --text: #0f172a; --muted: #475569; --accent: #2563eb; --danger: #dc2626;
+    }
+    :root[data-theme="black"] {
+      --bg: #050608; --panel: #0c0e12; --panel-2: #080a0d; --text: #f1f5f9; --muted: #94a3b8; --accent: #64748b; --danger: #dc2626;
+    }
+    :root[data-theme="orange"] {
+      --bg: #1c1007; --panel: #2b180b; --panel-2: #1f1108; --text: #fff3e6; --muted: #d4a373; --accent: #f97316; --danger: #ef4444;
+    }
+    :root[data-theme="red"] {
+      --bg: #1c080b; --panel: #2d0e13; --panel-2: #200a0e; --text: #ffe8ec; --muted: #d68c98; --accent: #ef4444; --danger: #f43f5e;
+    }
+    :root[data-theme="pink"] {
+      --bg: #210b18; --panel: #331126; --panel-2: #260d1c; --text: #ffe9f5; --muted: #df9ec2; --accent: #ec4899; --danger: #f43f5e;
+    }
+    :root[data-theme="lime"] {
+      --bg: #0e1a07; --panel: #172a0c; --panel-2: #111f09; --text: #f1fce6; --muted: #a3c987; --accent: #84cc16; --danger: #ef4444;
+    }
+    .theme-swatches {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      flex-wrap: wrap;
+    }
+    .theme-swatch {
+      width: 34px;
+      height: 16px;
+      padding: 0;
+      border-radius: 4px;
+      border: 2px solid rgba(255,255,255,0.22);
+      cursor: pointer;
+    }
+    .theme-swatch.active {
+      outline: 2px solid #ffffff;
+      outline-offset: 1px;
+    }
+
   </style>
 </head>
 <body>
@@ -308,6 +350,16 @@
       </div>
 
       <div id="board-alert" class="board-alert" role="alert"></div>
+      
+      <div id="theme-swatches" class="theme-swatches" aria-label="Theme colors">
+        <button type="button" class="theme-swatch" data-theme="blue" title="Blue" style="background:#2563eb;"></button>
+        <button type="button" class="theme-swatch" data-theme="white" title="White" style="background:#f8fafc;"></button>
+        <button type="button" class="theme-swatch" data-theme="black" title="Black" style="background:#090b0f;"></button>
+        <button type="button" class="theme-swatch" data-theme="orange" title="Orange" style="background:#f97316;"></button>
+        <button type="button" class="theme-swatch" data-theme="red" title="Red" style="background:#ef4444;"></button>
+        <button type="button" class="theme-swatch" data-theme="pink" title="Pink" style="background:#ec4899;"></button>
+        <button type="button" class="theme-swatch" data-theme="lime" title="Lime green" style="background:#84cc16;"></button>
+      </div>
       <div class="board-wrap">
         <div id="board" class="board"></div>
       </div>
@@ -326,7 +378,7 @@
       <div class="controls">
         <input id="nickname" id="nickname" placeholder="Nickname" />
         <button id="set-nick" type="button">Set Nick</button>
-        <input id="game-code" placeholder="Game ID" />
+        <input id="game-code" id="game-code" placeholder="Game ID" />
         <select id="time-minutes">
           <option value="1">1m</option>
           <option value="3">3m</option>
@@ -1264,6 +1316,115 @@
   });
   localizeExtras();
   syncAlertsAndStatus();
+})();
+</script>
+
+
+<script>
+(function () {
+  const THEME_KEY = "chess_theme_swatch_v1";
+  const swatches = Array.from(document.querySelectorAll(".theme-swatch"));
+
+  function setActiveSwatch(theme) {
+    const chosen = theme || "blue";
+    document.documentElement.setAttribute("data-theme", chosen);
+    swatches.forEach((b) => b.classList.toggle("active", b.dataset.theme === chosen));
+    try { localStorage.setItem(THEME_KEY, chosen); } catch (_) {}
+  }
+
+  swatches.forEach((btn) => {
+    btn.addEventListener("click", () => setActiveSwatch(btn.dataset.theme));
+  });
+
+  setActiveSwatch((() => {
+    try { return localStorage.getItem(THEME_KEY) || "blue"; } catch (_) { return "blue"; }
+  })());
+
+  function isFr() {
+    const btn = document.getElementById("lang-toggle");
+    return document.documentElement.lang === "fr" || (btn && btn.textContent.trim().toUpperCase() === "EN");
+  }
+
+  function translateSystemLine(text) {
+    if (!isFr() || !text) return text;
+    let out = text;
+    // Common system messages (e.g. "Guest-D-l6 joined a", "Guest-ibka joined a as black")
+    out = out.replace(/^(.+?) joined (.+?) as (white|black)$/i, (_, u, g, c) =>
+      `${u} a rejoint ${g} en tant que ${c.toLowerCase() === "white" ? "blancs" : "noirs"}`
+    );
+    out = out.replace(/^(.+?) joined (.+?)$/i, (_, u, g) => `${u} a rejoint ${g}`);
+    out = out.replace(/^(.+?) left (.+?)$/i, (_, u, g) => `${u} a quitté ${g}`);
+    out = out.replace(/^(.+?) disconnected$/i, (_, u) => `${u} s'est déconnecté`);
+    out = out.replace(/^(.+?) resigned$/i, (_, u) => `${u} a abandonné`);
+    return out;
+  }
+
+  function localizeControlsAndChat() {
+    const fr = isFr();
+    const phMap = {
+      nickname: fr ? "Pseudo" : "Nickname",
+      "game-code": fr ? "Code partie" : "Game ID",
+      "room-name": fr ? "Nom du salon" : "Room name",
+      "match-input": fr ? "Message à l'adversaire..." : "Message opponent...",
+      "room-input": fr ? "Message du salon..." : "Message room...",
+      "global-input": fr ? "Message global..." : "Message global...",
+    };
+    Object.entries(phMap).forEach(([id, val]) => {
+      const el = document.getElementById(id);
+      if (el) el.placeholder = val;
+    });
+
+    // Localize Send / Envoyer buttons without touching user chat messages
+    document.querySelectorAll("button").forEach((btn) => {
+      if (btn.classList.contains("theme-swatch") || btn.id === "lang-toggle") return;
+      const t = (btn.textContent || "").trim();
+      if (fr && t === "Send") btn.textContent = "Envoyer";
+      if (!fr && t === "Envoyer") btn.textContent = "Send";
+    });
+
+    // Translate system-style entries only (italic / no colon prefix)
+    document.querySelectorAll(".chat-log").forEach((log) => {
+      log.setAttribute("translate", "no");
+      log.querySelectorAll("div, p, li").forEach((node) => {
+        if (node.dataset.userMsg === "1") return;
+        const txt = (node.textContent || "").trim();
+        if (!txt || txt.includes(": ")) return;
+        const translated = translateSystemLine(txt);
+        if (translated !== txt) node.textContent = translated;
+      });
+    });
+  }
+
+  // Mark user messages so they are never rewritten locally
+  const origAppend = window.appendMsg;
+  if (typeof origAppend === "function") {
+    window.appendMsg = function (id, sender, text) {
+      origAppend.apply(this, arguments);
+      const log = document.getElementById(id);
+      const last = log && log.lastElementChild;
+      if (last) {
+        last.setAttribute("translate", "no");
+        if (sender && !/^system$/i.test(String(sender))) {
+          last.dataset.userMsg = "1";
+        }
+      }
+    };
+  }
+
+  const langBtn = document.getElementById("lang-toggle");
+  if (langBtn) {
+    langBtn.addEventListener("click", () => setTimeout(localizeControlsAndChat, 0));
+  }
+
+  const chatContainer = document.querySelector(".chat-col, .sidebar, body");
+  if (chatContainer) {
+    new MutationObserver(localizeControlsAndChat).observe(chatContainer, {
+      childList: true,
+      subtree: true,
+    });
+  }
+
+  localizeControlsAndChat();
 })();
 </script>
 
