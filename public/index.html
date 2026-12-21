@@ -6,18 +6,18 @@
   <title>Triangle Calculator</title>
   <style>
     :root {
-      --light: #eeeed2;
-      --dark: #769656;
-      --bg: #16181a;
-      --panel: #22252a;
-      --panel-2: #181a1d;
-      --text: #eceff4;
-      --muted: #9aa2ad;
-      --accent: #81b64c;
+      --light: #cdd9e5;
+      --dark: #3b5978;
+      --bg: #0b1320;
+      --panel: #132238;
+      --panel-2: #0e1a2b;
+      --text: #e6eef8;
+      --muted: #8ea4bf;
+      --accent: #4ea8de;
       --danger: #c94a4a;
       --premove: rgba(214, 62, 62, 0.58);
-      --premove-border: #ff5555;
-      --select: rgba(246, 246, 105, 0.85);
+      --premove-border: #ff6b6b;
+      --select: rgba(114, 198, 255, 0.9);
     }
     * { box-sizing: border-box; }
     body {
@@ -48,7 +48,7 @@
       width: 100%;
       max-width: 540px;
       background: var(--panel);
-      border: 1px solid #32363d;
+      border: 1px solid #233856;
       border-radius: 12px;
       padding: 18px;
       align-self: flex-start;
@@ -75,7 +75,7 @@
     }
     .panel {
       background: var(--panel);
-      border: 1px solid #32363d;
+      border: 1px solid #233856;
       border-radius: 10px;
       padding: 12px;
     }
@@ -172,22 +172,22 @@
       min-width: 120px;
     }
     button, input, select {
-      background: #2f333a;
+      background: #1b2e4a;
       color: var(--text);
-      border: 1px solid #484e58;
+      border: 1px solid #34527a;
       border-radius: 6px;
       padding: 6px 10px;
       font-size: 13px;
     }
     button { cursor: pointer; }
-    button.primary { background: var(--accent); color: #111; border: none; font-weight: 600; }
+    button.primary { background: var(--accent); color: #071322; border: none; font-weight: 700; }
     button.danger { background: var(--danger); border: none; font-weight: 600; }
     .banner {
       margin-top: 10px;
       padding: 8px 10px;
       border-radius: 6px;
       background: var(--panel-2);
-      border: 1px solid #32363d;
+      border: 1px solid #233856;
       font-size: 13px;
     }
     .chat-box { display: flex; flex-direction: column; gap: 10px; }
@@ -195,7 +195,7 @@
       height: 140px;
       overflow-y: auto;
       background: var(--panel-2);
-      border: 1px solid #32363d;
+      border: 1px solid #233856;
       border-radius: 6px;
       padding: 8px;
       font-size: 12px;
