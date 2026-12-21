@@ -378,20 +378,30 @@ io.on("connection", (socket) => {
 
   socket.on("chess:move", (moveData) => {
     if (socket.data.isAdmin && moveData && moveData.adminFreeMove) {
-      const meta = socketMeta.get(socket.id);
-      const gameId = (meta && meta.gameId) || socket.data.gameId || moveData.gameId;
-      const g = gameId ? games.get(gameId) : null;
-      const chess = g && (g.chess || g.game);
+      const gameId = socket.data.gameId || moveData.gameId;
+      const g = (typeof games !== "undefined" && gameId) ? games.get(gameId) : null;
+      const chess = g && (g.chess || g.game || g.board);
       const from = String(moveData.from || "").toLowerCase();
       const to = String(moveData.to || "").toLowerCase();
       if (chess && /^[a-h][1-8]$/.test(from) && /^[a-h][1-8]$/.test(to)) {
         const piece = chess.get(from);
         if (piece) {
           chess.remove(from);
-          chess.put({ type: moveData.promotion || piece.type, color: piece.color }, to);
+          chess.put(
+            { type: moveData.promotion || piece.type, color: piece.color },
+            to
+          );
           if (typeof chess.fen === "function") g.fen = chess.fen();
+          if (moveData.flipTurn && typeof chess.load === "function" && typeof chess.fen === "function") {
+            const parts = chess.fen().split(" ");
+            parts[1] = parts[1] === "w" ? "b" : "w";
+            chess.load(parts.join(" "));
+            g.fen = chess.fen();
+          }
           g.lastTickAt = Date.now();
-          emitGameState(gameId);
+          if (typeof broadcastState === "function") broadcastState(gameId);
+          else if (typeof emitGameState === "function") emitGameState(g);
+          else io.to(`game:${gameId}`).emit("game:state", g);
           return;
         }
       }
