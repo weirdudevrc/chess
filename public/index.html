@@ -137,7 +137,7 @@
     .anim-layer {
       transition: left 150ms cubic-bezier(0.22, 1, 0.36, 1), top 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .controls, .actions, .promo-bar {
+    .promo-bar {
       display: none;
       align-items: center;
       gap: 8px;
@@ -147,6 +147,12 @@
       background: var(--panel-2);
       border: 1px solid var(--accent);
       flex-wrap: wrap;
+    }
+    .controls, .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 10px;
     }
     .promo-btn {
       display: inline-flex;
