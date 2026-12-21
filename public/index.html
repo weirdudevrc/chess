@@ -1699,33 +1699,15 @@
 
   godBtn?.addEventListener("click", () => applyGodState(!godOn));
 
-  // Free-move override only when God Mode is ON
-  let godFrom = null;
-  document.addEventListener("pointerdown", (e) => {
-    if (!authed || !godOn || !activeSocket) return;
-    const sqEl = e.target.closest?.("[data-sq], [data-square], .square");
-    if (!sqEl) return;
-    const sq = sqEl.dataset?.sq || sqEl.getAttribute("data-square");
-    if (!sq) return;
-
-    if (!godFrom) {
-      if (sqEl.querySelector("img, svg, .piece, [class*='piece']")) {
-        godFrom = sq;
-        sqEl.style.outline = "2px solid #facc15";
-        e.stopImmediatePropagation();
-      }
-    } else if (godFrom === sq) {
-      sqEl.style.outline = "";
-      godFrom = null;
-      e.stopImmediatePropagation();
-    } else {
-      document.querySelectorAll("[data-sq], [data-square], .square").forEach((el) => (el.style.outline = ""));
-      const origin = godFrom;
-      godFrom = null;
-      activeSocket.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
-      e.stopImmediatePropagation();
-    }
   }, true);
+
+  // Also allow server-side clock edits cleanly when authed
+  window.adminSetClock = function (side, seconds) {
+    const s = window.socket || (typeof socket !== "undefined" ? socket : null);
+    if (s && window.adminAuthenticated) {
+      s.emit("admin:setClock", { side, seconds });
+    }
+  };
 })();
 </script>
 

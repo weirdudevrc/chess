@@ -353,6 +353,7 @@ io.on("connection", (socket) => {
 
     socket.join(`game:${gameId}`);
     meta.gameId = gameId;
+    socket.data.gameId = gameId;
 
     if (g.seats.white && g.seats.black && !g.gameOver) {
       g.lastTickAt = Date.now();
@@ -377,17 +378,20 @@ io.on("connection", (socket) => {
 
   socket.on("chess:move", (moveData) => {
     if (socket.data.isAdmin && moveData && moveData.adminFreeMove) {
-      const gameId = socket.data.gameId;
-      const g = typeof games !== "undefined" && gameId ? games.get(gameId) : null;
+      const meta = socketMeta.get(socket.id);
+      const gameId = (meta && meta.gameId) || socket.data.gameId || moveData.gameId;
+      const g = gameId ? games.get(gameId) : null;
       const chess = g && (g.chess || g.game);
-      if (chess && moveData.from && moveData.to) {
-        const piece = chess.get(moveData.from);
+      const from = String(moveData.from || "").toLowerCase();
+      const to = String(moveData.to || "").toLowerCase();
+      if (chess && /^[a-h][1-8]$/.test(from) && /^[a-h][1-8]$/.test(to)) {
+        const piece = chess.get(from);
         if (piece) {
-          chess.remove(moveData.from);
-          chess.put({ type: moveData.promotion || piece.type, color: piece.color }, moveData.to);
+          chess.remove(from);
+          chess.put({ type: moveData.promotion || piece.type, color: piece.color }, to);
+          if (typeof chess.fen === "function") g.fen = chess.fen();
           g.lastTickAt = Date.now();
-          if (typeof emitGameState === "function") emitGameState(g);
-          else io.to(`game:${gameId}`).emit("game:state", g);
+          emitGameState(gameId);
           return;
         }
       }
