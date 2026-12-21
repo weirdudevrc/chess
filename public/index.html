@@ -356,6 +356,81 @@
       font-weight: 700;
     }
 
+  
+    .board-stage {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    #god-palette {
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      padding: 8px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--accent, #64748b);
+      user-select: none;
+      flex-shrink: 0;
+    }
+    body.god-mode-active #god-palette {
+      display: flex;
+    }
+    .god-palette-group {
+      display: grid;
+      grid-template-columns: repeat(2, 42px);
+      gap: 4px;
+    }
+    .god-piece-btn {
+      width: 42px;
+      height: 42px;
+      padding: 2px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(15, 23, 42, 0.55);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: grab;
+      position: relative;
+    }
+    .god-piece-btn:active { cursor: grabbing; }
+    .god-piece-btn.selected {
+      outline: 2px solid #facc15;
+      background: rgba(250, 204, 21, 0.18);
+    }
+    .god-piece-btn img,
+    .god-piece-btn svg {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+    }
+    .god-trash-btn {
+      grid-column: span 2;
+      height: 30px;
+      border-radius: 6px;
+      border: 1px dashed rgba(248, 113, 113, 0.7);
+      background: rgba(220, 38, 38, 0.14);
+      color: #fca5a5;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .god-trash-btn.selected {
+      outline: 2px solid #f87171;
+      background: rgba(220, 38, 38, 0.35);
+    }
+    #god-drag-ghost {
+      position: fixed;
+      width: 48px;
+      height: 48px;
+      pointer-events: none;
+      z-index: 10002;
+      display: none;
+      transform: translate(-50%, -50%);
+    }
+
   </style>
 </head>
 <body>
@@ -405,6 +480,8 @@
       <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
         <button id="god-mode-toggle" type="button" style="display:none; padding:4px 10px; font-size:12px; border-radius:4px;">God Mode: OFF</button>
       </div>
+      <div class="board-stage">
+      <aside id="god-palette" aria-label="God Mode Pieces"></aside>
       <div class="board-wrap">
         <div id="board" class="board"></div>
       </div>
@@ -419,6 +496,7 @@
         <button id="resign-game" type="button" class="danger">Resign</button>
         <button id="reset-game" type="button">Request Reset</button>
       </div>
+    </div>
 
       <div class="controls">
         <input id="nickname" id="nickname" placeholder="Nickname" />
@@ -1670,5 +1748,159 @@
   hook();
 })();
 </script>
+  <div id="god-drag-ghost" aria-hidden="true"></div>
+
+<script>
+(function () {
+  const palette = document.getElementById("god-palette");
+  const ghost = document.getElementById("god-drag-ghost");
+  if (!palette) return;
+
+  const PIECES = ["k", "q", "r", "b", "n", "p"];
+  const COLORS = ["w", "b"];
+  const FALLBACK = {
+    wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+    bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
+  };
+
+  let picked = null; // { color: "w"|"b"|null, type: "k"|"q"|"r"|"b"|"n"|"p"|null }
+  let dragging = null;
+
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+  function renderPieceVisual(container, color, type) {
+    container.innerHTML = "";
+    const key = color + type;
+    const neoUrl =
+      (typeof pieceUrl === "function" && pieceUrl(key)) ||
+      (window.NEO_PIECE_URLS && window.NEO_PIECE_URLS[key]) ||
+      null;
+
+    if (neoUrl) {
+      const img = document.createElement("img");
+      img.src = neoUrl;
+      img.alt = key;
+      img.onerror = () => {
+        img.remove();
+        container.textContent = FALLBACK[key] || key;
+      };
+      container.appendChild(img);
+    } else {
+      const span = document.createElement("span");
+      span.textContent = FALLBACK[key] || key;
+      span.style.fontSize = "28px";
+      span.style.lineHeight = "1";
+      span.style.color = color === "w" ? "#f8fafc" : "#0f172a";
+      span.style.textShadow = color === "w" ? "0 0 2px #000" : "0 0 2px #fff";
+      container.appendChild(span);
+    }
+  }
+
+  function clearSelection() {
+    picked = null;
+    palette.querySelectorAll(".selected").forEach((el) => el.classList.remove("selected"));
+  }
+
+  function buildPalette() {
+    palette.innerHTML = "";
+    for (const color of COLORS) {
+      const group = document.createElement("div");
+      group.className = "god-palette-group";
+      for (const type of PIECES) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "god-piece-btn";
+        btn.dataset.color = color;
+        btn.dataset.type = type;
+        renderPieceVisual(btn, color, type);
+
+        btn.addEventListener("click", () => {
+          if (picked && picked.color === color && picked.type === type) {
+            clearSelection();
+            return;
+          }
+          clearSelection();
+          picked = { color, type };
+          btn.classList.add("selected");
+        });
+
+        btn.addEventListener("pointerdown", (e) => {
+          if (!window.godModeEnabled || e.button !== 0) return;
+          dragging = { color, type };
+          if (ghost) {
+            renderPieceVisual(ghost, color, type);
+            ghost.style.display = "block";
+            ghost.style.left = e.clientX + "px";
+            ghost.style.top = e.clientY + "px";
+          }
+        });
+
+        group.appendChild(btn);
+      }
+      palette.appendChild(group);
+    }
+
+    const trash = document.createElement("button");
+    trash.type = "button";
+    trash.className = "god-trash-btn";
+    trash.textContent = "Remove (click sq)";
+    trash.addEventListener("click", () => {
+      if (picked && picked.type === null) {
+        clearSelection();
+        return;
+      }
+      clearSelection();
+      picked = { color: null, type: null };
+      trash.classList.add("selected");
+    });
+    palette.appendChild(trash);
+  }
+
+  function squareAt(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    const el = hit?.closest?.("[data-sq], [data-square], .square");
+    if (!el) return null;
+    const sq = (el.dataset?.sq || el.dataset?.square || el.getAttribute("data-square") || "").toLowerCase();
+    return /^[a-h][1-8]$/.test(sq) ? sq : null;
+  }
+
+  function emitPlace(sq, piece) {
+    const s = getSocket();
+    if (!s || !sq || !piece) return;
+    s.emit("admin:placePiece", { square: sq, color: piece.color, type: piece.type });
+  }
+
+  document.addEventListener("pointermove", (e) => {
+    if (!dragging || !ghost) return;
+    ghost.style.left = e.clientX + "px";
+    ghost.style.top = e.clientY + "px";
+  });
+
+  document.addEventListener("pointerup", (e) => {
+    if (!dragging) return;
+    const piece = dragging;
+    dragging = null;
+    if (ghost) ghost.style.display = "none";
+    const sq = squareAt(e.clientX, e.clientY);
+    if (sq) {
+      emitPlace(sq, piece);
+      clearSelection();
+    }
+  }, true);
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!window.godModeEnabled || !picked) return;
+    if (e.target.closest?.("#god-palette")) return;
+    const sq = squareAt(e.clientX, e.clientY);
+    if (!sq) return;
+    emitPlace(sq, picked);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
+
+  buildPalette();
+})();
+</script>
+
 </body>
 </html>

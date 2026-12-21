@@ -274,6 +274,39 @@ io.on("connection", (socket) => {
     socket.emit("admin:auth", ok ? { ok: true } : { ok: false, error: "Invalid credentials" });
   });
 
+
+  socket.on("admin:placePiece", ({ square, color, type } = {}) => {
+    if (!socket.data.isAdmin) return;
+    const meta = socketMeta.get(socket.id);
+    const gameId = (meta && meta.gameId) || socket.data.gameId;
+    const g = gameId ? games.get(gameId) : null;
+    const chess = g && (g.chess || g.game);
+    const sq = String(square || "").toLowerCase();
+    if (!g || !chess || !/^[a-h][1-8]$/.test(sq)) return;
+
+    if (!type) {
+      chess.remove(sq);
+    } else {
+      const c = color === "b" ? "b" : "w";
+      const t = ["p", "n", "b", "r", "q", "k"].includes(type) ? type : "p";
+      chess.put({ type: t, color: c }, sq);
+    }
+
+    if (g._godActive && typeof chess.fen === "function" && typeof chess.load === "function") {
+      const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : chess.turn();
+      const parts = chess.fen().split(" ");
+      if (parts.length >= 2 && parts[1] !== myColor) {
+        parts[1] = myColor;
+        if (parts.length >= 4) parts[3] = "-";
+        chess.load(parts.join(" "));
+      }
+    }
+
+    if (typeof chess.fen === "function") g.fen = chess.fen();
+    g.lastTickAt = Date.now();
+    emitGameState(gameId);
+  });
+
   socket.on("admin:setClock", ({ side, seconds } = {}) => {
     if (!socket.data.isAdmin) return;
     if (side !== "white" && side !== "black") return;
