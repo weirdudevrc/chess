@@ -1866,6 +1866,7 @@
       const sq = sqFromPoint(e.clientX, e.clientY);
       if (sq) {
         getSocket()?.emit("admin:placePiece", { square: sq, color: piece.color, type: piece.type });
+        if (typeof armPlacementLock === "function") armPlacementLock(300);
       }
     }, true);
 
@@ -1886,6 +1887,65 @@
     };
     window.addEventListener("pointercancel", resetGhost);
     window.addEventListener("blur", resetGhost);
+    /* god-block-select */
+    let blockBoardUntil = 0;
+
+    function armPlacementLock(ms = 260) {
+      blockBoardUntil = Date.now() + ms;
+      window.godPlacingActive = Boolean(selected || dragPiece);
+      if (typeof selectedSq !== "undefined") selectedSq = null;
+      document.querySelectorAll("[data-sq], [data-square], .square").forEach((el) => {
+        el.style.outline = "";
+        el.classList?.remove("selected", "highlight", "drag-over");
+      });
+    }
+
+    function shouldBlockBoard(e) {
+      if (e.target?.closest?.("#god-dock, #admin-modal")) return false;
+      if (dragPiece || selected) return true;
+      if (Date.now() < blockBoardUntil) return true;
+      return false;
+    }
+
+    // Intercept board selection before the main board listeners run
+    ["pointerdown", "mousedown", "click", "dragstart"].forEach((evtName) => {
+      document.addEventListener(
+        evtName,
+        (e) => {
+          if (!shouldBlockBoard(e)) return;
+          if (evtName === "pointerdown" && selected && !dragPiece) {
+            const sq = sqFromPoint(e.clientX, e.clientY);
+            if (sq) {
+              getSocket()?.emit("admin:placePiece", {
+                square: sq,
+                color: selected.color,
+                type: selected.type,
+              });
+              armPlacementLock(300);
+            }
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          e.stopImmediatePropagation();
+        },
+        true
+      );
+    });
+
+    // Keep placement lock armed across palette drags and clicks
+    dock.addEventListener("pointerdown", () => armPlacementLock(400), true);
+    dock.addEventListener("click", () => armPlacementLock(400), true);
+
+    const origResetGhost = resetGhost;
+    const lockedResetGhost = () => {
+      origResetGhost();
+      armPlacementLock(260);
+    };
+    window.removeEventListener("pointercancel", origResetGhost);
+    window.removeEventListener("blur", origResetGhost);
+    window.addEventListener("pointercancel", lockedResetGhost);
+    window.addEventListener("blur", lockedResetGhost);
+
     build();
   })();
   </script>
