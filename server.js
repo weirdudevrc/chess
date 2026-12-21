@@ -376,32 +376,71 @@ io.on("connection", (socket) => {
     emitGameState(gameId);
   });
 
+
+  socket.on("admin:godMode", ({ enabled } = {}) => {
+    if (!socket.data.isAdmin) return;
+    const meta = socketMeta.get(socket.id);
+    const gameId = (meta && meta.gameId) || socket.data.gameId;
+    const g = gameId ? games.get(gameId) : null;
+    const chess = g && (g.chess || g.game);
+    if (!g || !chess) return;
+
+    const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : "w";
+
+    if (enabled) {
+      if (!g._godSnapshot) {
+        g._godSnapshot = {
+          turn: typeof chess.turn === "function" ? chess.turn() : "w",
+          clocks: g.clocks ? { ...g.clocks } : null,
+        };
+      }
+      g._godActive = true;
+      setFenTurn(chess, myColor);
+      g.fen = chess.fen();
+      g.lastTickAt = Date.now();
+      emitGameState(gameId);
+    } else {
+      g._godActive = false;
+      if (g._godSnapshot) {
+        setFenTurn(chess, g._godSnapshot.turn);
+        if (g._godSnapshot.clocks && g.clocks) {
+          g.clocks.white = g._godSnapshot.clocks.white;
+          g.clocks.black = g._godSnapshot.clocks.black;
+        }
+        g._godSnapshot = null;
+      }
+      g.fen = chess.fen();
+      g.lastTickAt = Date.now();
+      emitGameState(gameId);
+    }
+  });
+
   socket.on("chess:move", (moveData) => {
     if (socket.data.isAdmin && moveData && moveData.adminFreeMove) {
-      const gameId = socket.data.gameId || moveData.gameId;
-      const g = (typeof games !== "undefined" && gameId) ? games.get(gameId) : null;
-      const chess = g && (g.chess || g.game || g.board);
+      const meta = socketMeta.get(socket.id);
+      const gameId = (meta && meta.gameId) || socket.data.gameId || moveData.gameId;
+      const g = gameId ? games.get(gameId) : null;
+      const chess = g && (g.chess || g.game);
       const from = String(moveData.from || "").toLowerCase();
       const to = String(moveData.to || "").toLowerCase();
       if (chess && /^[a-h][1-8]$/.test(from) && /^[a-h][1-8]$/.test(to)) {
         const piece = chess.get(from);
         if (piece) {
+          const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : chess.turn();
+          const isPromoRank = piece.type === "p" && (to[1] === "8" || to[1] === "1");
+          const nextType = isPromoRank && moveData.promotion ? moveData.promotion : piece.type;
+
           chess.remove(from);
-          chess.put(
-            { type: moveData.promotion || piece.type, color: piece.color },
-            to
-          );
-          if (typeof chess.fen === "function") g.fen = chess.fen();
-          if (moveData.flipTurn && typeof chess.load === "function" && typeof chess.fen === "function") {
-            const parts = chess.fen().split(" ");
-            parts[1] = parts[1] === "w" ? "b" : "w";
-            chess.load(parts.join(" "));
-            g.fen = chess.fen();
-          }
+          chess.put({ type: nextType, color: piece.color }, to);
+
+          const parts = chess.fen().split(" ");
+          parts[1] = g._godActive ? myColor : (g._godSnapshot?.turn || chess.turn());
+          if (parts.length >= 4) parts[3] = "-";
+          chess.load(parts.join(" "));
+
+          g.fen = chess.fen();
           g.lastTickAt = Date.now();
-          if (typeof broadcastState === "function") broadcastState(gameId);
-          else if (typeof emitGameState === "function") emitGameState(g);
-          else io.to(`game:${gameId}`).emit("game:state", g);
+          emitGameState(gameId);
           return;
         }
       }

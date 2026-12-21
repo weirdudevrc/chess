@@ -1486,114 +1486,6 @@
   </div>
 
 
-<script>
-(function () {
-  window.isAdminMode = false;
-  const corner = document.getElementById("admin-corner");
-  const modal = document.getElementById("admin-modal");
-  const userEl = document.getElementById("admin-user");
-  const passEl = document.getElementById("admin-pass");
-  const statusEl = document.getElementById("admin-status");
-
-  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
-
-  corner?.addEventListener("click", () => {
-    modal?.classList.toggle("open");
-    if (modal?.classList.contains("open")) userEl?.focus();
-  });
-  document.getElementById("admin-close")?.addEventListener("click", () => modal?.classList.remove("open"));
-
-  function sendLogin() {
-    const s = getSocket();
-    if (!s) return;
-    s.emit("admin:login", {
-      username: userEl?.value || "",
-      password: passEl?.value || "",
-    });
-  }
-  document.getElementById("admin-submit")?.addEventListener("click", sendLogin);
-  passEl?.addEventListener("keydown", (e) => { if (e.key === "Enter") sendLogin(); });
-
-  function hookSocket() {
-    const s = getSocket();
-    if (!s || s.__adminHooked) return;
-    s.__adminHooked = true;
-    s.on("admin:auth", (res) => {
-      if (res && res.ok) {
-        window.isAdminMode = true;
-        document.body.classList.add("admin-authed");
-        if (statusEl) statusEl.textContent = "👑 Authenticated";
-        setTimeout(() => modal?.classList.remove("open"), 500);
-      } else if (statusEl) {
-        statusEl.textContent = (res && res.error) || "Invalid credentials";
-      }
-    });
-  }
-  setInterval(hookSocket, 400);
-  hookSocket();
-
-  function parseClockInput(raw) {
-    const t = String(raw || "").trim();
-    if (/^\d+:\d{1,2}$/.test(t)) {
-      const [m, s] = t.split(":").map(Number);
-      return m * 60 + s;
-    }
-    if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
-    return NaN;
-  }
-
-  function bindClock(id, side) {
-    const el = document.getElementById(id);
-    el?.addEventListener("click", () => {
-      if (!window.isAdminMode) return;
-      const val = prompt(`Set ${side} time left (MM:SS or seconds):`, "05:00");
-      if (val === null) return;
-      const secs = parseClockInput(val);
-      if (!Number.isFinite(secs) || secs < 0) return;
-      getSocket()?.emit("admin:setClock", { side, seconds: secs });
-    });
-  }
-  bindClock("clock-white", "white");
-  bindClock("clock-black", "black");
-
-  // Free move (including opponent pieces) in capture phase
-  let fromSq = null;
-  function clearOutline() {
-    document.querySelectorAll("[data-sq], .square").forEach((el) => (el.style.outline = ""));
-  }
-  document.addEventListener("pointerdown", (e) => {
-    if (!window.isAdminMode) return;
-    const sqEl = e.target.closest?.("[data-sq], .square");
-    if (!sqEl) return;
-    const sq = sqEl.dataset?.sq || sqEl.getAttribute("data-square");
-    if (!sq) return;
-    const s = getSocket();
-    if (!s) return;
-
-    if (!fromSq) {
-      if (sqEl.querySelector("img, svg, .piece, [class*='piece']")) {
-        fromSq = sq;
-        clearOutline();
-        sqEl.style.outline = "2px solid gold";
-        e.stopImmediatePropagation();
-      }
-    } else if (fromSq === sq) {
-      clearOutline();
-      fromSq = null;
-      e.stopImmediatePropagation();
-    } else {
-      const origin = fromSq;
-      clearOutline();
-      fromSq = null;
-      s.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
-      e.stopImmediatePropagation();
-    }
-  }, true);
-})();
-</script>
-
-
-
 
 <script>
 (function () {
@@ -1606,8 +1498,8 @@
 
   let authed = false;
   let godOn = false;
-  let dragStartSq = null;
-  let clickFromSq = null;
+  let dragFrom = null;
+  let clickFrom = null;
 
   const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
 
@@ -1623,13 +1515,11 @@
     });
   }
 
-  function syncGodButton() {
+  function syncButton() {
     if (!godBtn) return;
     godBtn.style.display = authed ? "inline-flex" : "none";
-    godBtn.textContent = godOn ? "God Mode: ON" : "God Mode: OFF";
     godBtn.classList.toggle("active", godOn);
-    godBtn.style.background = godOn ? "#dc2626" : "";
-    godBtn.style.color = godOn ? "#fff" : "";
+    godBtn.textContent = godOn ? "God Mode: ON" : "God Mode: OFF";
   }
 
   function setGod(next) {
@@ -1637,17 +1527,19 @@
     godOn = Boolean(next);
     window.godModeEnabled = godOn;
     window.isAdminMode = godOn;
-    clickFromSq = null;
+    dragFrom = null;
+    clickFrom = null;
     clearOutline();
-    syncGodButton();
+    syncButton();
+    getSocket()?.emit("admin:godMode", { enabled: godOn });
   }
 
   godBtn?.addEventListener("click", () => setGod(!godOn));
 
   function hookSocket() {
     const s = getSocket();
-    if (!s || s.__cleanGodHooked) return;
-    s.__cleanGodHooked = true;
+    if (!s || s.__godSingleHooked) return;
+    s.__godSingleHooked = true;
 
     s.on("admin:auth", (res) => {
       if (res && res.ok) {
@@ -1660,12 +1552,6 @@
         authed = false;
         setGod(false);
         setStatus((res && res.error) || "Invalid credentials", "#f87171");
-      }
-    });
-
-    s.on("game:state", () => {
-      if (typeof renderBoard === "function") {
-        requestAnimationFrame(() => renderBoard());
       }
     });
   }
@@ -1684,58 +1570,49 @@
     if (e.key === "Enter") { e.preventDefault(); doLogin(); }
   });
 
-  function sqFromEvent(e) {
-    const el = e.target?.closest?.("[data-sq], [data-square], .square");
+  function getSq(target) {
+    const el = target?.closest?.("[data-sq], [data-square], .square") || null;
     if (!el) return { el: null, sq: null };
     const sq = (el.dataset?.sq || el.dataset?.square || el.getAttribute("data-square") || "").toLowerCase();
     return { el, sq: /^[a-h][1-8]$/.test(sq) ? sq : null };
   }
 
-  // Track drag start WITHOUT blocking normal drag-and-drop
+  // Do NOT call preventDefault/stopImmediatePropagation on pointerdown so drags still work
   document.addEventListener("pointerdown", (e) => {
     if (!authed || !godOn) return;
-    const { el, sq } = sqFromEvent(e);
-    if (!sq) return;
+    const { el, sq } = getSq(e.target);
+    if (!sq || !el) return;
 
-    if (clickFromSq && clickFromSq !== sq) {
-      // Second click teleports/moves piece to destination without forcing queen promotion
-      const s = getSocket();
-      const from = clickFromSq;
-      clickFromSq = null;
+    if (clickFrom && clickFrom !== sq) {
+      const from = clickFrom;
+      clickFrom = null;
       clearOutline();
-      if (s) {
-        s.emit("chess:move", { from, to: sq, adminFreeMove: true });
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      }
+      getSocket()?.emit("chess:move", { from, to: sq, adminFreeMove: true });
       return;
     }
 
-    if (el?.querySelector?.("img, svg, .piece, [class*='piece']")) {
-      dragStartSq = sq;
+    if (el.querySelector("img, svg, .piece, [class*='piece']")) {
+      dragFrom = sq;
     }
   }, true);
 
   document.addEventListener("pointerup", (e) => {
-    if (!authed || !godOn || !dragStartSq) return;
-    const { sq } = sqFromEvent(e);
-    const from = dragStartSq;
-    dragStartSq = null;
-    if (sq && sq !== from) {
-      const s = getSocket();
+    if (!authed || !godOn) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const { el: dropEl, sq: to } = getSq(hit || e.target);
+    const from = dragFrom;
+    dragFrom = null;
+
+    if (!from || !to) return;
+
+    if (to !== from) {
+      clickFrom = null;
       clearOutline();
-      clickFromSq = null;
-      if (s) {
-        s.emit("chess:move", { from, to: sq, adminFreeMove: true });
-      }
-    } else if (sq === from) {
-      // Single click selects for click-to-move teleport
-      clickFromSq = clickFromSq === from ? null : from;
+      getSocket()?.emit("chess:move", { from, to, adminFreeMove: true });
+    } else {
+      clickFrom = clickFrom === from ? null : from;
       clearOutline();
-      if (clickFromSq) {
-        const { el } = sqFromEvent(e);
-        if (el) el.style.outline = "2px solid #facc15";
-      }
+      if (clickFrom && dropEl) dropEl.style.outline = "2px solid #facc15";
     }
   }, true);
 })();
