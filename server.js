@@ -275,7 +275,7 @@ io.on("connection", (socket) => {
   });
 
 
-  socket.on("admin:placePiece", ({ square, color, type } = {}) => {
+    socket.on("admin:placePiece", ({ square, color, type } = {}) => {
     if (!socket.data.isAdmin) return;
     const meta = socketMeta.get(socket.id);
     const gameId = (meta && meta.gameId) || socket.data.gameId;
@@ -284,25 +284,41 @@ io.on("connection", (socket) => {
     const sq = String(square || "").toLowerCase();
     if (!g || !chess || !/^[a-h][1-8]$/.test(sq)) return;
 
-    if (!type) {
+    try {
       chess.remove(sq);
-    } else {
-      const c = color === "b" ? "b" : "w";
-      const t = ["p", "n", "b", "r", "q", "k"].includes(type) ? type : "p";
-      chess.put({ type: t, color: c }, sq);
-    }
-
-    if (g._godActive && typeof chess.fen === "function" && typeof chess.load === "function") {
-      const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : chess.turn();
-      const parts = chess.fen().split(" ");
-      if (parts.length >= 2 && parts[1] !== myColor) {
-        parts[1] = myColor;
-        if (parts.length >= 4) parts[3] = "-";
-        chess.load(parts.join(" "));
+      if (type) {
+        const c = color === "b" ? "b" : "w";
+        const t = ["p", "n", "b", "r", "q", "k"].includes(type) ? type : "p";
+        const ok = chess.put({ type: t, color: c }, sq);
+        if (!ok && typeof chess.fen === "function" && typeof chess.load === "function") {
+          // Fallback: splice piece directly into FEN board placement if chess.put rejects
+          const parts = chess.fen().split(" ");
+          const ranks = parts[0].split("/");
+          const fileIdx = sq.charCodeAt(0) - 97;
+          const rankIdx = 8 - Number(sq[1]);
+          const expanded = ranks[rankIdx].replace(/d/g, (d) => ".".repeat(Number(d))).split("");
+          expanded[fileIdx] = c === "w" ? t.toUpperCase() : t.toLowerCase();
+          ranks[rankIdx] = expanded.join("").replace(/.+/g, (dots) => String(dots.length));
+          parts[0] = ranks.join("/");
+          if (parts.length >= 4) parts[3] = "-";
+          chess.load(parts.join(" "));
+        }
       }
+    } catch {
+      // Keep server alive on malformed board state
     }
 
-    if (typeof chess.fen === "function") g.fen = chess.fen();
+    if (typeof chess.fen === "function" && typeof chess.load === "function") {
+      const parts = chess.fen().split(" ");
+      if (g._godActive) {
+        const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : parts[1];
+        parts[1] = myColor;
+      }
+      if (parts.length >= 4) parts[3] = "-";
+      try { chess.load(parts.join(" ")); } catch {}
+      g.fen = chess.fen();
+    }
+
     g.lastTickAt = Date.now();
     emitGameState(gameId);
   });

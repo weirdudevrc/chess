@@ -1866,7 +1866,6 @@
       const sq = sqFromPoint(e.clientX, e.clientY);
       if (sq) {
         getSocket()?.emit("admin:placePiece", { square: sq, color: piece.color, type: piece.type });
-        clearPick();
       }
     }, true);
 
@@ -1880,6 +1879,13 @@
       e.stopImmediatePropagation();
     }, true);
 
+    /* god-dock-cleanup */
+    const resetGhost = () => {
+      dragPiece = null;
+      if (ghost) ghost.style.display = "none";
+    };
+    window.addEventListener("pointercancel", resetGhost);
+    window.addEventListener("blur", resetGhost);
     build();
   })();
   </script>
