@@ -137,7 +137,25 @@
     .anim-layer {
       transition: left 150ms cubic-bezier(0.22, 1, 0.36, 1), top 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .controls, .actions, .prompt-bar, .trig-grid {
+    .controls, .actions, .promo-bar {
+      display: none;
+      align-items: center;
+      gap: 8px;
+      margin-top: 10px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      background: var(--panel-2);
+      border: 1px solid var(--accent);
+      flex-wrap: wrap;
+    }
+    .promo-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      font-weight: 600;
+    }
+    .prompt-bar, .trig-grid {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
@@ -222,6 +240,7 @@
 
       <div id="game-status" class="banner">Not in a match</div>
       <div id="premove-status" class="banner" style="display:none;"></div>
+      <div id="promo-bar" class="promo-bar"></div>
       <div id="prompt-bar" class="prompt-bar" style="display:none;"></div>
 
       <div class="actions">
@@ -339,6 +358,7 @@
       let prevBoardMap = null;
       let selectedSq = null;
       let premoves = []; // array of { from, to, promotion }
+      let pendingPromo = null; // { mode: "live" | "premove", from, to, color }
       let dragState = null;
       let useSvgFallback = false;
 
@@ -499,13 +519,22 @@
         return { f: FILES.indexOf(sq[0]), r: Number(sq[1]) };
       }
 
+      function isPromotionSquare(piece, toSq) {
+        if (!piece || piece.type !== "p" || !toSq) return false;
+        const rank = toSq[1];
+        return (piece.color === "w" && rank === "8") || (piece.color === "b" && rank === "1");
+      }
+
       function getQueuedBoardMap() {
         const map = new Map(boardMap);
         for (const pm of premoves) {
           const piece = map.get(pm.from);
           if (piece) {
             map.delete(pm.from);
-            map.set(pm.to, piece);
+            const nextType = isPromotionSquare(piece, pm.to)
+              ? (pm.promotion || "q")
+              : piece.type;
+            map.set(pm.to, { color: piece.color, type: nextType });
           }
         }
         return map;
@@ -556,6 +585,78 @@
           default:
             return false;
         }
+      }
+
+      function closePromotionPicker() {
+        pendingPromo = null;
+        const bar = document.getElementById("promo-bar");
+        if (bar) {
+          bar.innerHTML = "";
+          bar.style.display = "none";
+        }
+      }
+
+      function commitMoveOrPremove(mode, from, to, promotion = "q") {
+        const promo = promotion || "q";
+        if (mode === "live") {
+          socket.emit("chess:move", { from, to, promotion: promo });
+          selectedSq = null;
+        } else {
+          premoves.push({ from, to, promotion: promo });
+          selectedSq = to;
+          renderPremoveBanner();
+        }
+        renderBoard();
+      }
+
+      function openPromotionPicker(mode, from, to, color) {
+        pendingPromo = { mode, from, to, color };
+        const bar = document.getElementById("promo-bar");
+        bar.innerHTML = "";
+        const label = document.createElement("span");
+        label.textContent = mode === "premove"
+          ? (lang === "fr" ? "Promotion (précoup) :" : "Premove promote to:")
+          : (lang === "fr" ? "Promouvoir en :" : "Promote to:");
+        bar.appendChild(label);
+
+        const options = [
+          { type: "q", en: "Queen", fr: "Dame" },
+          { type: "r", en: "Rook", fr: "Tour" },
+          { type: "b", en: "Bishop", fr: "Fou" },
+          { type: "n", en: "Knight", fr: "Cavalier" },
+        ];
+        for (const opt of options) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "promo-btn";
+          const glyph = PIECE_GLYPHS[`${color}${opt.type}`] || opt.type.toUpperCase();
+          btn.textContent = `${glyph} ${lang === "fr" ? opt.fr : opt.en}`;
+          btn.addEventListener("click", () => {
+            const cur = pendingPromo;
+            closePromotionPicker();
+            if (cur) commitMoveOrPremove(cur.mode, cur.from, cur.to, opt.type);
+          });
+          bar.appendChild(btn);
+        }
+
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.textContent = lang === "fr" ? "Annuler" : "Cancel";
+        cancel.addEventListener("click", () => {
+          closePromotionPicker();
+          renderBoard();
+        });
+        bar.appendChild(cancel);
+        bar.style.display = "flex";
+      }
+
+      function dispatchMoveOrPremove(mode, from, to, sourceMap) {
+        const piece = sourceMap.get(from);
+        if (piece && isPromotionSquare(piece, to)) {
+          openPromotionPicker(mode, from, to, piece.color);
+          return;
+        }
+        commitMoveOrPremove(mode, from, to, "q");
       }
 
       function animateMove(fromSq, toSq, piece) {
@@ -631,6 +732,7 @@
 
             sqEl.addEventListener("contextmenu", (e) => {
               e.preventDefault();
+              closePromotionPicker();
               premoves = [];
               selectedSq = null;
               renderBoard();
@@ -643,16 +745,11 @@
               const isMyTurn = currentState.turn === myColor;
 
               if (!isMyTurn && selectedSq && selectedSq !== sq && isTheoreticallyValidPremove(selectedSq, sq)) {
-                premoves.push({ from: selectedSq, to: sq, promotion: "q" });
-                selectedSq = sq;
-                renderBoard();
-                renderPremoveBanner();
+                dispatchMoveOrPremove("premove", selectedSq, sq, map);
                 return;
               }
               if (isMyTurn && selectedSq && selectedSq !== sq) {
-                socket.emit("chess:move", { from: selectedSq, to: sq, promotion: "q" });
-                selectedSq = null;
-                renderBoard();
+                dispatchMoveOrPremove("live", selectedSq, sq, boardMap);
                 return;
               }
               if (clickedPiece && clickedPiece.color === mySide) {
@@ -698,11 +795,9 @@
         if (!toSq || toSq === d.from) { renderBoard(); return; }
 
         if (currentState.turn === myColor) {
-          socket.emit("chess:move", { from: d.from, to: toSq, promotion: "q" });
-          selectedSq = null;
+          dispatchMoveOrPremove("live", d.from, toSq, boardMap);
         } else if (isTheoreticallyValidPremove(d.from, toSq)) {
-          premoves.push({ from: d.from, to: toSq, promotion: "q" });
-          selectedSq = toSq;
+          dispatchMoveOrPremove("premove", d.from, toSq, getQueuedBoardMap());
         }
         renderBoard();
         renderPremoveBanner();
@@ -712,7 +807,7 @@
         const el = document.getElementById("premove-status");
         if (!premoves.length) { el.style.display = "none"; return; }
         el.style.display = "block";
-        const chain = premoves.map((m) => `${m.from}→${m.to}`).join(", ");
+        const chain = premoves.map((m) => `${m.from}→${m.to}${isPromotionSquare(boardMap.get(m.from), m.to) || m.promotion !== 'q' ? '=' + (m.promotion || 'q').toUpperCase() : ''}`).join(", ");
         el.textContent = `Premoves (${premoves.length}): ${chain} (right-click to clear)`;
       }
 
@@ -863,6 +958,7 @@
       socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
       socket.on("game:joined", ({ gameId, color }) => {
         myColor = color;
+        closePromotionPicker();
         selectedSq = null; premoves = []; prevBoardMap = null;
         document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
       });
