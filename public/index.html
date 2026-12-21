@@ -378,7 +378,7 @@
       <div class="controls">
         <input id="nickname" id="nickname" placeholder="Nickname" />
         <button id="set-nick" type="button">Set Nick</button>
-        <input id="game-code" id="game-code" placeholder="Game ID" />
+        <input id="game-code" placeholder="Game ID" />
         <select id="time-minutes">
           <option value="1">1m</option>
           <option value="3">3m</option>
@@ -1425,6 +1425,37 @@
   }
 
   localizeControlsAndChat();
+})();
+</script>
+
+
+<script>
+(function () {
+  const joinBtn = document.getElementById("join-game");
+  if (!joinBtn) return;
+  joinBtn.disabled = false;
+  joinBtn.style.opacity = "";
+  joinBtn.style.pointerEvents = "auto";
+
+  // Fallback listener in case an earlier script error skipped binding
+  if (!joinBtn.dataset.fallbackBound) {
+    joinBtn.dataset.fallbackBound = "1";
+    joinBtn.addEventListener("click", () => {
+      joinBtn.disabled = false;
+      const codeEl = document.getElementById("game-code");
+      const nickEl = document.getElementById("nickname");
+      const timeEl = document.getElementById("time-minutes");
+      const colorEl = document.getElementById("color-pref");
+      const code = (codeEl && codeEl.value || "").trim();
+      const nickname = (nickEl && nickEl.value || "").trim();
+      const minutes = timeEl ? timeEl.value : "10";
+      const color = colorEl ? colorEl.value : "random";
+      if (typeof socket !== "undefined" && socket && !joinBtn.dataset.primaryHandled) {
+        socket.emit("game:join", { code, nickname, minutes, color });
+      }
+      setTimeout(() => { joinBtn.disabled = false; }, 1500);
+    });
+  }
 })();
 </script>
 
