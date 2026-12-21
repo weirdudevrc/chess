@@ -6,15 +6,18 @@
   <title>Triangle Calculator</title>
   <style>
     :root {
-      --light: #ebecd0;
-      --dark: #779556;
-      --bg: #1e2124;
-      --panel: #282b30;
-      --text: #f2f3f5;
+      --light: #eeeed2;
+      --dark: #769656;
+      --bg: #16181a;
+      --panel: #22252a;
+      --panel-2: #181a1d;
+      --text: #eceff4;
+      --muted: #9aa2ad;
       --accent: #81b64c;
-      --danger: #d9534f;
-      --premove: rgba(217, 53, 79, 0.62);
-      --premove-border: #ff4d4d;
+      --danger: #c94a4a;
+      --premove: rgba(214, 62, 62, 0.58);
+      --premove-border: #ff5555;
+      --select: rgba(246, 246, 105, 0.85);
     }
     * { box-sizing: border-box; }
     body {
@@ -27,7 +30,6 @@
       padding: 16px;
       min-height: 100vh;
     }
-    /* Invisible top-right square trigger to switch between calculator and chess+chat */
     .secret-corner {
       position: fixed;
       top: 0;
@@ -46,6 +48,7 @@
       width: 100%;
       max-width: 540px;
       background: var(--panel);
+      border: 1px solid #32363d;
       border-radius: 12px;
       padding: 18px;
       align-self: flex-start;
@@ -72,6 +75,7 @@
     }
     .panel {
       background: var(--panel);
+      border: 1px solid #32363d;
       border-radius: 10px;
       padding: 12px;
     }
@@ -108,25 +112,11 @@
     }
     .sq.light { background: var(--light); }
     .sq.dark { background: var(--dark); }
-    .sq.selected { box-shadow: inset 0 0 0 4px rgba(246, 246, 105, 0.85); }
-    .sq.check { background: #e04848 !important; }
+    .sq.selected { box-shadow: inset 0 0 0 4px var(--select); }
+    .sq.check { background: #d64545 !important; }
     .sq.premove {
       background: var(--premove) !important;
       box-shadow: inset 0 0 0 3px var(--premove-border);
-    }
-    .sq .legal-dot {
-      width: 28%;
-      height: 28%;
-      border-radius: 50%;
-      background: rgba(20, 20, 20, 0.28);
-      pointer-events: none;
-    }
-    .sq .legal-ring {
-      position: absolute;
-      inset: 7%;
-      border-radius: 50%;
-      border: 5px solid rgba(20, 20, 20, 0.34);
-      pointer-events: none;
     }
     .piece-img, .piece-svg {
       width: 88%;
@@ -158,9 +148,9 @@
       min-width: 120px;
     }
     button, input, select {
-      background: #36393f;
+      background: #2f333a;
       color: var(--text);
-      border: 1px solid #4f545c;
+      border: 1px solid #484e58;
       border-radius: 6px;
       padding: 6px 10px;
       font-size: 13px;
@@ -172,20 +162,22 @@
       margin-top: 10px;
       padding: 8px 10px;
       border-radius: 6px;
-      background: #36393f;
+      background: var(--panel-2);
+      border: 1px solid #32363d;
       font-size: 13px;
     }
     .chat-box { display: flex; flex-direction: column; gap: 10px; }
     .chat-log {
       height: 140px;
       overflow-y: auto;
-      background: #1b1d20;
+      background: var(--panel-2);
+      border: 1px solid #32363d;
       border-radius: 6px;
       padding: 8px;
       font-size: 12px;
     }
     .chat-msg { margin-bottom: 4px; }
-    .chat-sys { color: #a3a9b3; font-style: italic; margin-bottom: 4px; }
+    .chat-sys { color: var(--muted); font-style: italic; margin-bottom: 4px; }
     .chat-row { display: flex; gap: 6px; margin-top: 6px; }
     .chat-row input { flex: 1; }
     .trig-grid input { width: 96px; }
@@ -302,7 +294,6 @@
         wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
         bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
       };
-
       const START_BOARD = [
         ["br","bn","bb","bq","bk","bb","bn","br"],
         ["bp","bp","bp","bp","bp","bp","bp","bp"],
@@ -316,8 +307,7 @@
 
       function parseFenBoard(fen) {
         const map = new Map();
-        const placement = (fen || "").split(" ")[0] || "";
-        const rows = placement.split("/");
+        const rows = ((fen || "").split(" ")[0] || "").split("/");
         if (rows.length !== 8) {
           for (let r = 0; r < 8; r++) {
             for (let f = 0; f < 8; f++) {
@@ -331,11 +321,9 @@
           let f = 0;
           for (const ch of rows[r]) {
             const n = Number(ch);
-            if (n >= 1 && n <= 8) {
-              f += n;
-            } else if (f < 8) {
-              const color = ch === ch.toUpperCase() ? "w" : "b";
-              map.set(FILES[f] + RANKS[r], { color, type: ch.toLowerCase() });
+            if (n >= 1 && n <= 8) f += n;
+            else if (f < 8) {
+              map.set(FILES[f] + RANKS[r], { color: ch === ch.toUpperCase() ? "w" : "b", type: ch.toLowerCase() });
               f++;
             }
           }
@@ -350,7 +338,7 @@
       let boardMap = parseFenBoard("");
       let prevBoardMap = null;
       let selectedSq = null;
-      let premove = null;
+      let premoves = []; // array of { from, to, promotion }
       let dragState = null;
       let useSvgFallback = false;
 
@@ -426,10 +414,7 @@
         document.title = chessActive ? "Multiplayer Chess" : "Triangle Calculator";
         if (chessActive) renderBoard();
       }
-
-      document.getElementById("secret-toggle").addEventListener("click", () => {
-        setViewMode(!showChess);
-      });
+      document.getElementById("secret-toggle").addEventListener("click", () => setViewMode(!showChess));
 
       function applyLanguage() {
         const label = lang === "en" ? "FR" : "EN";
@@ -448,9 +433,7 @@
         document.getElementById("room-send").textContent = t("send");
         document.getElementById("global-send").textContent = t("send");
         document.getElementById("trig-title").textContent = t("trigTitle");
-        if (!currentState) {
-          document.getElementById("game-status").textContent = t("notInMatch");
-        }
+        if (!currentState) document.getElementById("game-status").textContent = t("notInMatch");
       }
 
       function createPieceElement(color, type, extraClass = "") {
@@ -492,10 +475,7 @@
         return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
       }
 
-      function clearLog(id) {
-        const el = document.getElementById(id);
-        if (el) el.innerHTML = "";
-      }
+      function clearLog(id) { const el = document.getElementById(id); if (el) el.innerHTML = ""; }
       function appendSys(id, text) {
         const el = document.getElementById(id);
         if (!el) return;
@@ -515,16 +495,45 @@
         el.scrollTop = el.scrollHeight;
       }
 
-      function getDisplayBoardMap() {
+      function sqToCoords(sq) {
+        return { f: FILES.indexOf(sq[0]), r: Number(sq[1]) };
+      }
+
+      function getQueuedBoardMap() {
         const map = new Map(boardMap);
-        if (premove && !currentState?.gameOver) {
-          const piece = map.get(premove.from);
+        for (const pm of premoves) {
+          const piece = map.get(pm.from);
           if (piece) {
-            map.delete(premove.from);
-            map.set(premove.to, piece);
+            map.delete(pm.from);
+            map.set(pm.to, piece);
           }
         }
         return map;
+      }
+
+      // Theoretical premove validation:
+      // - Must belong to player's color on the queued board
+      // - Pawn: literally any square at least 1 rank ahead in its forward direction
+      // - Other pieces: basic geometric reachability (not same square, not friendly piece)
+      function isTheoreticallyValidPremove(from, to) {
+        if (!from || !to || from === to) return false;
+        const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
+        if (!mySide) return false;
+        const queued = getQueuedBoardMap();
+        const piece = queued.get(from);
+        if (!piece || piece.color !== mySide) return false;
+
+        const target = queued.get(to);
+        if (target && target.color === mySide) return false;
+
+        const c1 = sqToCoords(from);
+        const c2 = sqToCoords(to);
+        if (c1.f < 0 || c2.f < 0) return false;
+
+        if (piece.type === "p") {
+          return mySide === "w" ? c2.r > c1.r : c2.r < c1.r;
+        }
+        return true;
       }
 
       function animateMove(fromSq, toSq, piece) {
@@ -547,21 +556,12 @@
         setTimeout(() => el.remove(), 170);
       }
 
-      function isBasicReachable(from, to) {
-        const p = boardMap.get(from);
-        if (!p || from === to) return false;
-        const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
-        if (!mySide || p.color !== mySide) return false;
-        const target = boardMap.get(to);
-        if (target && target.color === mySide) return false;
-        return true;
-      }
-
-      function tryExecutePremoveIfTurn() {
-        if (!premove || !currentState || currentState.gameOver || currentState.turn !== myColor) return;
-        const { from, to, promotion } = premove;
-        premove = null;
-        socket.emit("chess:move", { from, to, promotion: promotion || "q" });
+      function tryExecuteNextPremove() {
+        if (!premoves.length || !currentState || currentState.gameOver || currentState.turn !== myColor) return;
+        const next = premoves.shift();
+        if (next) {
+          socket.emit("chess:move", { from: next.from, to: next.to, promotion: next.promotion || "q" });
+        }
         renderBoard();
         renderPremoveBanner();
       }
@@ -571,8 +571,14 @@
         const flip = myColor === "black";
         const ranks = flip ? [...RANKS].reverse() : RANKS;
         const files = flip ? [...FILES].reverse() : FILES;
-        const map = getDisplayBoardMap();
+        const map = getQueuedBoardMap();
         const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
+
+        const premoveSquares = new Set();
+        for (const pm of premoves) {
+          premoveSquares.add(pm.from);
+          premoveSquares.add(pm.to);
+        }
 
         let kingInCheckSq = null;
         if (currentState?.inCheck) {
@@ -593,7 +599,7 @@
 
             if (sq === selectedSq) sqEl.classList.add("selected");
             if (sq === kingInCheckSq) sqEl.classList.add("check");
-            if (premove && (sq === premove.from || sq === premove.to)) sqEl.classList.add("premove");
+            if (premoveSquares.has(sq)) sqEl.classList.add("premove");
 
             const piece = map.get(sq);
             if (piece) {
@@ -603,7 +609,7 @@
 
             sqEl.addEventListener("contextmenu", (e) => {
               e.preventDefault();
-              premove = null;
+              premoves = [];
               selectedSq = null;
               renderBoard();
               renderPremoveBanner();
@@ -611,11 +617,11 @@
 
             sqEl.addEventListener("pointerdown", (e) => {
               if (e.button !== 0 || !currentState || currentState.gameOver || !mySide) return;
-              const clickedPiece = boardMap.get(sq);
+              const clickedPiece = map.get(sq);
               const isMyTurn = currentState.turn === myColor;
 
-              if (!isMyTurn && selectedSq && selectedSq !== sq && isBasicReachable(selectedSq, sq)) {
-                premove = { from: selectedSq, to: sq, promotion: "q" };
+              if (!isMyTurn && selectedSq && selectedSq !== sq && isTheoreticallyValidPremove(selectedSq, sq)) {
+                premoves.push({ from: selectedSq, to: sq, promotion: "q" });
                 selectedSq = null;
                 renderBoard();
                 renderPremoveBanner();
@@ -672,8 +678,8 @@
         if (currentState.turn === myColor) {
           socket.emit("chess:move", { from: d.from, to: toSq, promotion: "q" });
           selectedSq = null;
-        } else if (isBasicReachable(d.from, toSq)) {
-          premove = { from: d.from, to: toSq, promotion: "q" };
+        } else if (isTheoreticallyValidPremove(d.from, toSq)) {
+          premoves.push({ from: d.from, to: toSq, promotion: "q" });
           selectedSq = null;
         }
         renderBoard();
@@ -682,9 +688,10 @@
 
       function renderPremoveBanner() {
         const el = document.getElementById("premove-status");
-        if (!premove) { el.style.display = "none"; return; }
+        if (!premoves.length) { el.style.display = "none"; return; }
         el.style.display = "block";
-        el.textContent = `Premove: ${premove.from} → ${premove.to}`;
+        const chain = premoves.map((m) => `${m.from}→${m.to}`).join(", ");
+        el.textContent = `Premoves (${premoves.length}): ${chain} (right-click to clear)`;
       }
 
       function renderPrompts(st) {
@@ -741,12 +748,11 @@
         document.getElementById("game-status").textContent = statusText;
 
         renderPrompts(st);
-        tryExecutePremoveIfTurn();
+        tryExecuteNextPremove();
         renderBoard();
         renderPremoveBanner();
       }
 
-      // Triangle solver
       const toRad = (d) => (d * Math.PI) / 180;
       const toDeg = (r) => (r * 180) / Math.PI;
       const toggleLang = () => { lang = lang === "en" ? "fr" : "en"; applyLanguage(); };
@@ -762,7 +768,6 @@
         let a = num("tri-a"), b = num("tri-b"), c = num("tri-c");
         let A = num("tri-A"), B = num("tri-B"), C = num("tri-C");
         const out = document.getElementById("tri-out");
-
         if ([A, B, C].filter((x) => x !== null).length >= 2) {
           if (A === null && B && C) A = 180 - B - C;
           if (B === null && A && C) B = 180 - A - C;
@@ -799,7 +804,7 @@
         const gameId = document.getElementById("game-code").value.trim();
         if (!gameId) { appendSys("opponent-log", t("err_invalid_game_code")); return; }
         const rawTime = document.getElementById("time-minutes").value;
-        premove = null; selectedSq = null;
+        premoves = []; selectedSq = null;
         socket.emit("game:join", {
           gameId,
           timeMinutes: rawTime === "infinite" ? null : Number(rawTime),
@@ -836,7 +841,7 @@
       socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
       socket.on("game:joined", ({ gameId, color }) => {
         myColor = color;
-        selectedSq = null; premove = null; prevBoardMap = null;
+        selectedSq = null; premoves = []; prevBoardMap = null;
         document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
       });
       socket.on("game:state", (st) => renderGameState({ ...st, players: st.seats }));
@@ -859,11 +864,13 @@
           disconnected: t("sys_disconnected")(nickname),
           resigned: t("sys_resigned")(nickname, colorLabel(color)),
           draw_accepted: t("sys_draw_accepted"),
-          draw_declined: t("sys_draw_declined")(nickname),
+          draw_declined: (n) => t("sys_draw_declined")(n),
           reset_accepted: t("sys_reset_accepted"),
-          reset_declined: t("sys_reset_declined")(nickname),
+          reset_declined: (n) => t("sys_reset_declined")(n),
         };
-        if (map[code]) appendSys(target, map[code]);
+        const val = map[code];
+        if (typeof val === "function") appendSys(target, val(nickname));
+        else if (val) appendSys(target, val);
       });
 
       applyLanguage();
