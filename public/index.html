@@ -41,6 +41,14 @@
       border-radius: 10px;
       padding: 12px;
     }
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .clocks { display: flex; gap: 14px; font-weight: 700; }
     .board-wrap {
       position: relative;
       width: 100%;
@@ -86,14 +94,14 @@
       border: 5px solid rgba(20, 20, 20, 0.34);
       pointer-events: none;
     }
-    .piece-img {
+    .piece-img, .piece-svg {
       width: 88%;
       height: 88%;
       object-fit: contain;
       pointer-events: none;
       transition: transform 140ms ease;
     }
-    .piece-img.ghost { opacity: 0.28; }
+    .ghost { opacity: 0.28; }
     .drag-layer, .anim-layer {
       position: fixed;
       top: 0;
@@ -105,7 +113,7 @@
     .anim-layer {
       transition: left 150ms cubic-bezier(0.22, 1, 0.36, 1), top 150ms cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .controls, .actions, .prompt-bar {
+    .controls, .actions, .prompt-bar, .trig-grid {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
@@ -142,27 +150,45 @@
     .chat-sys { color: #a3a9b3; font-style: italic; margin-bottom: 4px; }
     .chat-row { display: flex; gap: 6px; margin-top: 6px; }
     .chat-row input { flex: 1; }
-    .clocks { display: flex; justify-content: space-between; font-weight: 700; margin-bottom: 8px; }
+    .trig-panel {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 8px;
+      background: #1b1d20;
+      border: 1px solid #3f434a;
+      display: none;
+    }
+    .trig-grid input { width: 92px; }
   </style>
 </head>
 <body>
   <div class="app">
     <div class="panel">
-      <div class="clocks">
-        <span id="clock-black">Black: --:--</span>
-        <span id="clock-white">White: --:--</span>
+      <div class="topbar">
+        <div class="clocks">
+          <span id="clock-black">Black: --:--</span>
+          <span id="clock-white">White: --:--</span>
+        </div>
+        <div style="display:flex; gap:6px;">
+          <button id="toggle-lang" type="button">FR</button>
+          <button id="toggle-trig" type="button">Δ</button>
+        </div>
       </div>
+
       <div class="board-wrap">
         <div id="board" class="board"></div>
       </div>
+
       <div id="game-status" class="banner">Not in a match</div>
       <div id="premove-status" class="banner" style="display:none;"></div>
       <div id="prompt-bar" class="prompt-bar" style="display:none;"></div>
+
       <div class="actions">
         <button id="offer-draw" type="button">Offer Draw</button>
         <button id="resign-game" type="button" class="danger">Resign</button>
         <button id="reset-game" type="button">Request Reset</button>
       </div>
+
       <div class="controls">
         <input id="nickname" placeholder="Nickname" />
         <button id="set-nick" type="button">Set Nick</button>
@@ -183,11 +209,26 @@
         </select>
         <button id="join-game" type="button" class="primary">Create / Join</button>
       </div>
+
+      <div id="trig-panel" class="trig-panel">
+        <strong id="trig-title">Triangle / Trig Solver (deg)</strong>
+        <div class="trig-grid">
+          <input id="tri-a" type="number" step="any" placeholder="a" />
+          <input id="tri-b" type="number" step="any" placeholder="b" />
+          <input id="tri-c" type="number" step="any" placeholder="c" />
+          <input id="tri-A" type="number" step="any" placeholder="∠A" />
+          <input id="tri-B" type="number" step="any" placeholder="∠B" />
+          <input id="tri-C" type="number" step="any" placeholder="∠C" />
+          <button id="tri-solve" type="button" class="primary">Solve</button>
+          <button id="tri-clear" type="button">Clear</button>
+        </div>
+        <div id="tri-out" class="banner" style="margin-top:8px;">Enter any 3 valid values (at least one side).</div>
+      </div>
     </div>
 
     <div class="panel chat-box">
       <div>
-        <strong>Match Chat</strong>
+        <strong id="lbl-match-chat">Match Chat</strong>
         <div id="opponent-log" class="chat-log"></div>
         <div class="chat-row">
           <input id="opponent-input" placeholder="Message opponent..." />
@@ -195,7 +236,7 @@
         </div>
       </div>
       <div>
-        <strong>Room Chat</strong>
+        <strong id="lbl-room-chat">Room Chat</strong>
         <div class="chat-row" style="margin-bottom:6px;">
           <input id="room-name" placeholder="Room name" />
           <button id="join-room" type="button">Join Room</button>
@@ -207,7 +248,7 @@
         </div>
       </div>
       <div>
-        <strong>Global Chat</strong>
+        <strong id="lbl-global-chat">Global Chat</strong>
         <div id="global-log" class="chat-log"></div>
         <div class="chat-row">
           <input id="global-input" placeholder="Message global..." />
@@ -224,15 +265,21 @@
     const socket = io();
     const FILES = ["a","b","c","d","e","f","g","h"];
     const RANKS = ["8","7","6","5","4","3","2","1"];
+    const PIECE_GLYPHS = {
+      wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+      bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
+    };
 
+    let lang = "en";
     let myColor = "spectator";
     let joinedRoomInfo = null;
     let currentState = null;
     let chessClient = new Chess();
     let selectedSq = null;
-    let premove = null; // { from, to, promotion }
-    let dragState = null; // { from, piece, startX, startY, moved, el }
+    let premove = null;
+    let dragState = null;
     let prevBoardMap = null;
+    let useSvgFallback = false;
 
     const strings = {
       en: {
@@ -251,14 +298,107 @@
         sys_draw_declined: (n) => `${n} declined the draw`,
         sys_reset_accepted: "Board reset by mutual agreement",
         sys_reset_declined: (n) => `${n} declined the reset`,
+        matchChat: "Match Chat",
+        roomChat: "Room Chat",
+        globalChat: "Global Chat",
+        notInMatch: "Not in a match",
+        offerDraw: "Offer Draw",
+        resign: "Resign",
+        reqReset: "Request Reset",
+        setNick: "Set Nick",
+        joinGame: "Create / Join",
+        joinRoom: "Join Room",
+        send: "Send",
+        trigTitle: "Triangle / Trig Solver (deg)",
+        trigHint: "Enter any 3 valid values (at least one side).",
+      },
+      fr: {
+        connected_global: "Connecté au chat global",
+        nick_set: (n) => `Pseudo défini sur ${n}`,
+        room_joined: (id, c) => `Partie ${id} (${c})`,
+        err_invalid_game_code: "Entrez un code de partie valide",
+        joined_room: (r) => `Salon ${r} rejoint`,
+        sys_left_match: (n) => `${n} a quitté la partie`,
+        sys_joined_match: (n, id, c) => `${n} a rejoint ${id} en tant que ${c}`,
+        sys_left_room: (n, r) => `${n} a quitté ${r}`,
+        sys_joined_room: (n, r) => `${n} a rejoint ${r}`,
+        sys_disconnected: (n) => `${n} s'est déconnecté`,
+        sys_resigned: (n, c) => `${n} (${c}) a abandonné`,
+        sys_draw_accepted: "Nulle acceptée",
+        sys_draw_declined: (n) => `${n} a refusé la nulle`,
+        sys_reset_accepted: "Échiquier réinitialisé d'un commun accord",
+        sys_reset_declined: (n) => `${n} a refusé la réinitialisation`,
+        matchChat: "Chat de partie",
+        roomChat: "Chat de salon",
+        globalChat: "Chat global",
+        notInMatch: "Hors partie",
+        offerDraw: "Proposer nulle",
+        resign: "Abandonner",
+        reqReset: "Demander reset",
+        setNick: "Pseudo",
+        joinGame: "Créer / Rejoindre",
+        joinRoom: "Rejoindre",
+        send: "Envoyer",
+        trigTitle: "Solveur trigonométrique / triangle (deg)",
+        trigHint: "Entrez 3 valeurs valides (au moins un côté).",
       },
     };
-    const t = (k) => strings.en[k];
+    const t = (k) => strings[lang][k];
     const colorLabel = (c) => c || "spectator";
 
-    function pieceUrl(color, type) {
-      const code = `${color}${type.toUpperCase()}`;
-      return `https://images.chesscomfiles.com/chess-themes/pieces/neo/150/${code}.png`;
+    function applyLanguage() {
+      document.getElementById("toggle-lang").textContent = lang === "en" ? "FR" : "EN";
+      document.getElementById("lbl-match-chat").textContent = t("matchChat");
+      document.getElementById("lbl-room-chat").textContent = t("roomChat");
+      document.getElementById("lbl-global-chat").textContent = t("globalChat");
+      document.getElementById("offer-draw").textContent = t("offerDraw");
+      document.getElementById("resign-game").textContent = t("resign");
+      document.getElementById("reset-game").textContent = t("reqReset");
+      document.getElementById("set-nick").textContent = t("setNick");
+      document.getElementById("join-game").textContent = t("joinGame");
+      document.getElementById("join-room").textContent = t("joinRoom");
+      document.getElementById("opponent-send").textContent = t("send");
+      document.getElementById("room-send").textContent = t("send");
+      document.getElementById("global-send").textContent = t("send");
+      document.getElementById("trig-title").textContent = t("trigTitle");
+      if (!currentState) {
+        document.getElementById("game-status").textContent = t("notInMatch");
+      }
+    }
+
+    function createPieceElement(color, type, extraClass = "") {
+      const key = `${color}${type}`;
+      if (useSvgFallback) {
+        const span = document.createElement("span");
+        span.className = `piece-svg ${extraClass}`;
+        span.textContent = PIECE_GLYPHS[key] || key;
+        span.style.display = "flex";
+        span.style.alignItems = "center";
+        span.style.justifyContent = "center";
+        span.style.fontSize = "clamp(24px, 5vw, 48px)";
+        span.style.lineHeight = "1";
+        span.style.color = color === "w" ? "#ffffff" : "#141414";
+        span.style.textShadow = color === "w"
+          ? "0 0 2px #000, 0 1px 2px #000"
+          : "0 0 1px #fff";
+        return span;
+      }
+
+      const img = document.createElement("img");
+      img.className = `piece-img ${extraClass}`;
+      img.alt = key;
+      img.dataset.triedLocal = "0";
+      img.src = `https://images.chesscomfiles.com/chess-themes/pieces/neo/150/${color}${type.toUpperCase()}.png`;
+      img.onerror = () => {
+        if (img.dataset.triedLocal === "0") {
+          img.dataset.triedLocal = "1";
+          img.src = `/pieces/neo/${color}${type.toUpperCase()}.png`;
+        } else {
+          useSvgFallback = true;
+          renderBoard();
+        }
+      };
+      return img;
     }
 
     function fmtClock(sec) {
@@ -321,61 +461,49 @@
       const r1 = fromEl.getBoundingClientRect();
       const r2 = toEl.getBoundingClientRect();
 
-      const img = document.createElement("img");
-      img.src = pieceUrl(piece.color, piece.type);
-      img.className = "anim-layer";
-      img.style.width = `${r1.width * 0.88}px`;
-      img.style.height = `${r1.height * 0.88}px`;
-      img.style.left = `${r1.left + r1.width / 2}px`;
-      img.style.top = `${r1.top + r1.height / 2}px`;
-      document.body.appendChild(img);
+      const el = createPieceElement(piece.color, piece.type, "anim-layer");
+      el.style.width = `${r1.width * 0.88}px`;
+      el.style.height = `${r1.height * 0.88}px`;
+      el.style.left = `${r1.left + r1.width / 2}px`;
+      el.style.top = `${r1.top + r1.height / 2}px`;
+      document.body.appendChild(el);
 
       requestAnimationFrame(() => {
-        img.style.left = `${r2.left + r2.width / 2}px`;
-        img.style.top = `${r2.top + r2.height / 2}px`;
+        el.style.left = `${r2.left + r2.width / 2}px`;
+        el.style.top = `${r2.top + r2.height / 2}px`;
       });
-      setTimeout(() => img.remove(), 170);
+      setTimeout(() => el.remove(), 170);
     }
 
     function isLegalPremove(from, to) {
       const piece = chessClient.get(from);
       if (!piece) return false;
       const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
-      if (!mySide || piece.color !== mySide) return false;
-      if (from === to) return false;
-
-      // Check pseudo-legality / reachability on current board, plus legality if board didn't change
+      if (!mySide || piece.color !== mySide || from === to) return false;
       const fenParts = chessClient.fen().split(" ");
       fenParts[1] = mySide;
       fenParts[3] = "-";
       try {
         const sim = new Chess(fenParts.join(" "));
-        const legal = sim.moves({ square: from, verbose: true });
-        return legal.some((m) => m.to === to);
+        return sim.moves({ square: from, verbose: true }).some((m) => m.to === to);
       } catch {
         return false;
       }
     }
 
     function tryExecutePremoveIfTurn() {
-      if (!premove || !currentState || currentState.gameOver) return;
-      const myTurn = currentState.turn === myColor;
-      if (!myTurn) return;
-
+      if (!premove || !currentState || currentState.gameOver || currentState.turn !== myColor) return;
       const { from, to, promotion } = premove;
       premove = null;
-      const legalMoves = chessClient.moves({ square: from, verbose: true });
-      if (legalMoves.some((m) => m.to === to)) {
+      if (chessClient.moves({ square: from, verbose: true }).some((m) => m.to === to)) {
         socket.emit("chess:move", { from, to, promotion: promotion || "q" });
       }
       renderBoard();
     }
 
     function getLegalTargetsForSelected() {
-      if (!selectedSq || !currentState || currentState.gameOver) return new Set();
-      if (currentState.turn !== myColor) return new Set();
-      const moves = chessClient.moves({ square: selectedSq, verbose: true });
-      return new Set(moves.map((m) => m.to));
+      if (!selectedSq || !currentState || currentState.gameOver || currentState.turn !== myColor) return new Set();
+      return new Set(chessClient.moves({ square: selectedSq, verbose: true }).map((m) => m.to));
     }
 
     function renderBoard() {
@@ -406,26 +534,18 @@
 
           if (sq === selectedSq) sqEl.classList.add("selected");
           if (sq === kingInCheckSq) sqEl.classList.add("check");
-          if (premove && (sq === premove.from || sq === premove.to)) {
-            sqEl.classList.add("premove");
-          }
+          if (premove && (sq === premove.from || sq === premove.to)) sqEl.classList.add("premove");
 
           if (legalTargets.has(sq)) {
-            const targetPiece = chessClient.get(sq);
             const marker = document.createElement("div");
-            marker.className = targetPiece ? "legal-ring" : "legal-dot";
+            marker.className = chessClient.get(sq) ? "legal-ring" : "legal-dot";
             sqEl.appendChild(marker);
           }
 
           const piece = map.get(sq);
           if (piece) {
-            const img = document.createElement("img");
-            img.src = pieceUrl(piece.color, piece.type);
-            img.className = "piece-img";
-            if (dragState?.moved && dragState.from === sq) {
-              img.classList.add("ghost");
-            }
-            sqEl.appendChild(img);
+            const ghost = dragState?.moved && dragState.from === sq ? "ghost" : "";
+            sqEl.appendChild(createPieceElement(piece.color, piece.type, ghost));
           }
 
           sqEl.addEventListener("contextmenu", (e) => {
@@ -441,7 +561,6 @@
             const clickedPiece = chessClient.get(sq);
             const isMyTurn = currentState.turn === myColor;
 
-            // Click-to-premove destination when a premove source was already selected
             if (!isMyTurn && selectedSq && selectedSq !== sq && isLegalPremove(selectedSq, sq)) {
               premove = { from: selectedSq, to: sq, promotion: "q" };
               selectedSq = null;
@@ -449,30 +568,19 @@
               renderPremoveBanner();
               return;
             }
-
-            // Click-to-move on your turn
             if (isMyTurn && selectedSq && legalTargets.has(sq)) {
               socket.emit("chess:move", { from: selectedSq, to: sq, promotion: "q" });
               selectedSq = null;
               renderBoard();
               return;
             }
-
             if (clickedPiece && clickedPiece.color === mySide) {
               selectedSq = sq;
-              const dragEl = document.createElement("img");
-              dragEl.src = pieceUrl(clickedPiece.color, clickedPiece.type);
-              dragEl.className = "drag-layer";
-              dragEl.style.width = `${sqEl.getBoundingClientRect().width * 0.88}px`;
-              dragEl.style.height = `${sqEl.getBoundingClientRect().height * 0.88}px`;
-              dragState = {
-                from: sq,
-                piece: clickedPiece,
-                startX: e.clientX,
-                startY: e.clientY,
-                moved: false,
-                el: dragEl,
-              };
+              const dragEl = createPieceElement(clickedPiece.color, clickedPiece.type, "drag-layer");
+              const rect = sqEl.getBoundingClientRect();
+              dragEl.style.width = `${rect.width * 0.88}px`;
+              dragEl.style.height = `${rect.height * 0.88}px`;
+              dragState = { from: sq, piece: clickedPiece, startX: e.clientX, startY: e.clientY, moved: false, el: dragEl };
               renderBoard();
             } else {
               selectedSq = null;
@@ -487,9 +595,7 @@
 
     window.addEventListener("pointermove", (e) => {
       if (!dragState) return;
-      const dx = e.clientX - dragState.startX;
-      const dy = e.clientY - dragState.startY;
-      if (!dragState.moved && Math.hypot(dx, dy) > 6) {
+      if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
         dragState.moved = true;
         document.body.appendChild(dragState.el);
         renderBoard();
@@ -505,18 +611,10 @@
       const d = dragState;
       dragState = null;
       if (d.el.parentNode) d.el.remove();
+      if (!d.moved || !currentState || currentState.gameOver) { renderBoard(); return; }
 
-      if (!d.moved || !currentState || currentState.gameOver) {
-        renderBoard();
-        return;
-      }
-
-      const targetEl = document.elementFromPoint(e.clientX, e.clientY)?.closest(".sq");
-      const toSq = targetEl?.dataset?.sq;
-      if (!toSq || toSq === d.from) {
-        renderBoard();
-        return;
-      }
+      const toSq = document.elementFromPoint(e.clientX, e.clientY)?.closest(".sq")?.dataset?.sq;
+      if (!toSq || toSq === d.from) { renderBoard(); return; }
 
       if (currentState.turn === myColor) {
         socket.emit("chess:move", { from: d.from, to: toSq, promotion: "q" });
@@ -531,78 +629,49 @@
 
     function renderPremoveBanner() {
       const el = document.getElementById("premove-status");
-      if (!premove) {
-        el.style.display = "none";
-        return;
-      }
+      if (!premove) { el.style.display = "none"; return; }
       el.style.display = "block";
-      el.textContent = `Premove queued: ${premove.from} → ${premove.to} (right-click board to cancel)`;
+      el.textContent = `Premove: ${premove.from} → ${premove.to}`;
     }
 
     function renderPrompts(st) {
       const bar = document.getElementById("prompt-bar");
       bar.innerHTML = "";
       const mySide = myColor === "white" || myColor === "black" ? myColor : null;
-
       if (st.drawOfferFrom && mySide && st.drawOfferFrom !== mySide) {
-        const span = document.createElement("span");
-        span.textContent = `${st.drawOfferFrom} offered a draw`;
-        const yes = document.createElement("button");
-        yes.className = "primary";
-        yes.textContent = "Accept Draw";
-        yes.onclick = () => socket.emit("draw:respond", true);
-        const no = document.createElement("button");
-        no.textContent = "Decline";
-        no.onclick = () => socket.emit("draw:respond", false);
-        bar.append(span, yes, no);
+        bar.innerHTML = `<span>${st.drawOfferFrom} offered a draw</span>`;
+        const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Accept", onclick: () => socket.emit("draw:respond", true) });
+        const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("draw:respond", false) });
+        bar.append(yes, no);
         bar.style.display = "flex";
         return;
       }
-
       if (st.resetRequestFrom && mySide && st.resetRequestFrom !== mySide) {
-        const span = document.createElement("span");
-        span.textContent = `${st.resetRequestFrom} requested a board reset`;
-        const yes = document.createElement("button");
-        yes.className = "primary";
-        yes.textContent = "Confirm Reset";
-        yes.onclick = () => socket.emit("reset:respond", true);
-        const no = document.createElement("button");
-        no.textContent = "Decline";
-        no.onclick = () => socket.emit("reset:respond", false);
-        bar.append(span, yes, no);
+        bar.innerHTML = `<span>${st.resetRequestFrom} requested reset</span>`;
+        const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Confirm", onclick: () => socket.emit("reset:respond", true) });
+        const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("reset:respond", false) });
+        bar.append(yes, no);
         bar.style.display = "flex";
         return;
       }
-
       bar.style.display = "none";
     }
 
     function renderGameState(st) {
       const nextChess = new Chess(st.fen);
       const nextMap = boardToMap(nextChess);
-
       if (prevBoardMap) {
-        let movedFrom = null;
-        let movedTo = null;
-        let movedPiece = null;
+        let fromSq = null, toSq = null, movedPiece = null;
         for (const [sq, p] of prevBoardMap.entries()) {
           const cur = nextMap.get(sq);
-          if (!cur || cur.type !== p.type || cur.color !== p.color) {
-            movedFrom = sq;
-          }
+          if (!cur || cur.type !== p.type || cur.color !== p.color) fromSq = sq;
         }
         for (const [sq, p] of nextMap.entries()) {
           const prev = prevBoardMap.get(sq);
-          if (!prev || prev.type !== p.type || prev.color !== p.color) {
-            movedTo = sq;
-            movedPiece = p;
-          }
+          if (!prev || prev.type !== p.type || prev.color !== p.color) { toSq = sq; movedPiece = p; }
         }
-        if (movedFrom && movedTo && movedPiece) {
-          animateMove(movedFrom, movedTo, movedPiece);
-        }
+        if (fromSq && toSq && movedPiece) animateMove(fromSq, toSq, movedPiece);
       }
-
       prevBoardMap = nextMap;
       chessClient = nextChess;
       currentState = st;
@@ -611,13 +680,11 @@
       document.getElementById("clock-black").textContent = `Black: ${fmtClock(st.clocks.black)}`;
 
       let statusText = `${st.turn} to move`;
-      if (st.statusType === "check") statusText = `${st.turn} is in check`;
+      if (st.statusType === "check") statusText = `${st.turn} in check`;
       else if (st.statusType === "checkmate") statusText = `Checkmate — ${st.winner} wins`;
-      else if (st.statusType === "resign") statusText = `Resignation — ${st.winner} wins`;
+      else if (st.statusType === "resign") statusText = `Resign — ${st.winner} wins`;
       else if (st.statusType === "timeout") statusText = `Timeout — ${st.winner} wins`;
       else if (st.statusType === "draw") statusText = "Draw";
-
-      if (st.resetRequestFrom) statusText += ` (waiting on ${st.resetRequestFrom === myColor ? "opponent" : "you"} to confirm reset)`;
       document.getElementById("game-status").textContent = statusText;
 
       renderPrompts(st);
@@ -626,33 +693,83 @@
       renderPremoveBanner();
     }
 
-    const sendNick = () => {
-      const nick = document.getElementById("nickname").value.trim() || "Guest";
-      socket.emit("profile:set", nick);
-    };
-    document.getElementById("set-nick").addEventListener("click", sendNick);
+    // Triangle solver (SSS / SAS / AAS / ASA / SSA)
+    const toRad = (d) => (d * Math.PI) / 180;
+    const toDeg = (r) => (r * 180) / Math.PI;
+    document.getElementById("toggle-trig").addEventListener("click", () => {
+      const p = document.getElementById("trig-panel");
+      p.style.display = p.style.display === "block" ? "none" : "block";
+    });
+    document.getElementById("toggle-lang").addEventListener("click", () => {
+      lang = lang === "en" ? "fr" : "en";
+      applyLanguage();
+    });
+    document.getElementById("tri-clear").addEventListener("click", () => {
+      ["tri-a","tri-b","tri-c","tri-A","tri-B","tri-C"].forEach((id) => (document.getElementById(id).value = ""));
+      document.getElementById("tri-out").textContent = t("trigHint");
+    });
+    document.getElementById("tri-solve").addEventListener("click", () => {
+      const num = (id) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) && v > 0 ? v : null; };
+      let a = num("tri-a"), b = num("tri-b"), c = num("tri-c");
+      let A = num("tri-A"), B = num("tri-B"), C = num("tri-C");
+      const out = document.getElementById("tri-out");
 
+      const knownAng = [A, B, C].filter((x) => x !== null).length;
+      if (knownAng >= 2) {
+        if (A === null && B && C) A = 180 - B - C;
+        if (B === null && A && C) B = 180 - A - C;
+        if (C === null && A && B) C = 180 - A - B;
+      }
+      if (a && b && c) {
+        A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
+        B = toDeg(Math.acos(Math.min(1, Math.max(-1, (a*a + c*c - b*b) / (2*a*c)))));
+        C = 180 - A - B;
+      } else if (a && b && C !== null) {
+        c = Math.sqrt(Math.max(0, a*a + b*b - 2*a*b*Math.cos(toRad(C))));
+        A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
+        B = 180 - A - C;
+      } else if (a && A !== null && B !== null) {
+        b = (a * Math.sin(toRad(B))) / Math.sin(toRad(A));
+        c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
+      } else if (a && b && A !== null) {
+        const sinB = Math.min(1, (b * Math.sin(toRad(A))) / a);
+        B = toDeg(Math.asin(sinB));
+        C = 180 - A - B;
+        c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
+      }
+
+      if ([a,b,c,A,B,C].some((x) => x === null || Number.isNaN(x) || x <= 0)) {
+        out.textContent = t("trigHint");
+        return;
+      }
+      const r = (x) => Number(x).toFixed(3);
+      out.textContent = `a=${r(a)}, b=${r(b)}, c=${r(c)} | ∠A=${r(A)}°, ∠B=${r(B)}°, ∠C=${r(C)}°`;
+    });
+
+    document.getElementById("set-nick").addEventListener("click", () => {
+      socket.emit("profile:set", document.getElementById("nickname").value.trim() || "Guest");
+    });
     document.getElementById("join-game").addEventListener("click", () => {
       const gameId = document.getElementById("game-code").value.trim();
       if (!gameId) { appendSys("opponent-log", t("err_invalid_game_code")); return; }
       const rawTime = document.getElementById("time-minutes").value;
-      const timeMinutes = rawTime === "infinite" ? null : Number(rawTime);
-      const colorPref = document.getElementById("color-pref").value;
-      premove = null;
-      selectedSq = null;
-      socket.emit("game:join", { gameId, timeMinutes, colorPref });
+      premove = null; selectedSq = null;
+      socket.emit("game:join", {
+        gameId,
+        timeMinutes: rawTime === "infinite" ? null : Number(rawTime),
+        colorPref: document.getElementById("color-pref").value,
+      });
     });
-
     document.getElementById("resign-game").addEventListener("click", () => socket.emit("game:resign"));
     document.getElementById("offer-draw").addEventListener("click", () => socket.emit("draw:offer"));
     document.getElementById("reset-game").addEventListener("click", () => socket.emit("reset:request"));
 
-    const bindChat = (inputId, btnId, eventName) => {
+    const bindChat = (inputId, btnId, ev) => {
       const send = () => {
         const inp = document.getElementById(inputId);
         const text = inp.value.trim();
         if (!text) return;
-        socket.emit(eventName, text);
+        socket.emit(ev, text);
         inp.value = "";
       };
       document.getElementById(btnId).addEventListener("click", send);
@@ -664,54 +781,46 @@
 
     document.getElementById("join-room").addEventListener("click", () => {
       const room = document.getElementById("room-name").value.trim();
-      if (!room) return;
-      socket.emit("chatroom:join", room);
+      if (room) socket.emit("chatroom:join", room);
     });
 
-    const logForChannel = (ch) =>
-      ch === "opponent" ? "opponent-log" : ch === "room" ? "room-log" : "global-log";
+    const logForChannel = (ch) => ch === "opponent" ? "opponent-log" : ch === "room" ? "room-log" : "global-log";
 
     socket.on("connect", () => appendSys("global-log", t("connected_global")));
     socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
     socket.on("game:joined", ({ gameId, color }) => {
-      myColor = color;
-      joinedRoomInfo = { gameId, color };
-      selectedSq = null;
-      premove = null;
-      prevBoardMap = null;
+      myColor = color; joinedRoomInfo = { gameId, color };
+      selectedSq = null; premove = null; prevBoardMap = null;
       document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
     });
     socket.on("game:state", (st) => renderGameState({ ...st, players: st.seats }));
     socket.on("game:errorCode", (code) => appendSys("opponent-log", code));
     socket.on("chatroom:joined", ({ roomName }) => appendSys("room-log", t("joined_room")(roomName)));
-
     socket.on("chat:history", ({ channel, messages }) => {
       const target = logForChannel(channel);
       clearLog(target);
       if (channel === "global") appendSys(target, t("connected_global"));
-      for (const m of messages || []) {
-        appendMsg(target, m.sender, m.text);
-      }
+      for (const m of messages || []) appendMsg(target, m.sender, m.text);
     });
-
-    socket.on("chat:message", ({ channel, sender, text }) => {
-      appendMsg(logForChannel(channel), sender, text);
-    });
-
+    socket.on("chat:message", ({ channel, sender, text }) => appendMsg(logForChannel(channel), sender, text));
     socket.on("chat:system", ({ channel, code, nickname, gameId, color, roomName }) => {
       const target = logForChannel(channel);
-      if (code === "left_match") appendSys(target, t("sys_left_match")(nickname));
-      else if (code === "joined_match") appendSys(target, t("sys_joined_match")(nickname, gameId, colorLabel(color)));
-      else if (code === "left_room") appendSys(target, t("sys_left_room")(nickname, roomName));
-      else if (code === "joined_room") appendSys(target, t("sys_joined_room")(nickname, roomName));
-      else if (code === "disconnected") appendSys(target, t("sys_disconnected")(nickname));
-      else if (code === "resigned") appendSys(target, t("sys_resigned")(nickname, colorLabel(color)));
-      else if (code === "draw_accepted") appendSys(target, t("sys_draw_accepted"));
-      else if (code === "draw_declined") appendSys(target, t("sys_draw_declined")(nickname));
-      else if (code === "reset_accepted") appendSys(target, t("sys_reset_accepted"));
-      else if (code === "reset_declined") appendSys(target, t("sys_reset_declined")(nickname));
+      const map = {
+        left_match: t("sys_left_match")(nickname),
+        joined_match: t("sys_joined_match")(nickname, gameId, colorLabel(color)),
+        left_room: t("sys_left_room")(nickname, roomName),
+        joined_room: t("sys_joined_room")(nickname, roomName),
+        disconnected: t("sys_disconnected")(nickname),
+        resigned: t("sys_resigned")(nickname, colorLabel(color)),
+        draw_accepted: t("sys_draw_accepted"),
+        draw_declined: t("sys_draw_declined")(nickname),
+        reset_accepted: t("sys_reset_accepted"),
+        reset_declined: t("sys_reset_declined")(nickname),
+      };
+      if (map[code]) appendSys(target, map[code]);
     });
 
+    applyLanguage();
     renderBoard();
   </script>
 </body>
