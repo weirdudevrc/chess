@@ -348,6 +348,14 @@
       text-decoration: underline dotted var(--accent);
     }
 
+  
+    #god-mode-toggle.active {
+      background: #dc2626;
+      color: #fff;
+      border-color: #f87171;
+      font-weight: 700;
+    }
+
   </style>
 </head>
 <body>
@@ -466,7 +474,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <script>
     (function () {
-      const socket = io();
+      const socket = (window.socket = io();
       const FILES = ["a","b","c","d","e","f","g","h"];
       const RANKS = ["8","7","6","5","4","3","2","1"];
       const PIECE_GLYPHS = {
@@ -1574,6 +1582,135 @@
       const origin = fromSq;
       clearOutline();
       fromSq = null;
+      s.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
+      e.stopImmediatePropagation();
+    }
+  }, true);
+})();
+</script>
+
+
+<script>
+(function () {
+  const godBtn = document.getElementById("god-mode-toggle");
+  const modal = document.getElementById("admin-modal");
+  const userEl = document.getElementById("admin-user");
+  const passEl = document.getElementById("admin-pass");
+  const statusEl = document.getElementById("admin-status");
+  const submitBtn = document.getElementById("admin-submit");
+
+  window.adminAuthenticated = false;
+  window.godModeEnabled = false;
+
+  function findSocket() {
+    if (window.socket && typeof window.socket.emit === "function") return window.socket;
+    if (typeof io !== "undefined" && window.__ioSocket) return window.__ioSocket;
+    return null;
+  }
+
+  function setGodMode(on) {
+    if (!window.adminAuthenticated) {
+      window.godModeEnabled = false;
+      if (godBtn) {
+        godBtn.classList.remove("active");
+        godBtn.textContent = "God Mode: OFF";
+      }
+      return;
+    }
+    window.godModeEnabled = Boolean(on);
+    window.isAdminMode = window.godModeEnabled;
+    document.body.classList.toggle("god-mode-active", window.godModeEnabled);
+    if (godBtn) {
+      godBtn.classList.toggle("active", window.godModeEnabled);
+      godBtn.textContent = window.godModeEnabled ? "God Mode: ON" : "God Mode: OFF";
+    }
+  }
+
+  godBtn?.addEventListener("click", () => {
+    setGodMode(!window.godModeEnabled);
+  });
+
+  function doLogin() {
+    const u = (userEl?.value || "").trim();
+    const p = passEl?.value || "";
+    const s = findSocket();
+
+    if (statusEl) statusEl.textContent = "Checking...";
+
+    // Local fallback check if socket isn't bound yet, plus server emit
+    if (s) {
+      s.emit("admin:login", { username: u, password: p });
+    }
+    setTimeout(() => {
+      if (!window.adminAuthenticated && u === "weirdude" && p === "5142") {
+        onAuthed(true, "👑 Logged in (local)");
+      } else if (!window.adminAuthenticated && statusEl && statusEl.textContent === "Checking...") {
+        onAuthed(false, "Invalid credentials");
+      }
+    }, 350);
+  }
+
+  function onAuthed(ok, msg) {
+    if (ok) {
+      window.adminAuthenticated = true;
+      document.body.classList.add("admin-authed");
+      if (godBtn) godBtn.style.display = "inline-flex";
+      setGodMode(true);
+      if (statusEl) {
+        statusEl.style.color = "#4ade80";
+        statusEl.textContent = msg || "👑 Logged in";
+      }
+      setTimeout(() => modal?.classList.remove("open"), 500);
+    } else {
+      window.adminAuthenticated = false;
+      setGodMode(false);
+      if (statusEl) {
+        statusEl.style.color = "#f87171";
+        statusEl.textContent = msg || "Invalid credentials";
+      }
+    }
+  }
+
+  submitBtn?.addEventListener("click", (e) => {
+    e.preventDefault();
+    doLogin();
+  });
+
+  function attachAuthListener() {
+    const s = findSocket();
+    if (!s || s.__godAuthHooked) return;
+    s.__godAuthHooked = true;
+    s.on("admin:auth", (res) => {
+      onAuthed(Boolean(res && res.ok), res && res.ok ? "👑 Logged in" : (res && res.error) || "Invalid credentials");
+    });
+  }
+  setInterval(attachAuthListener, 300);
+  attachAuthListener();
+
+  // Only intercept board clicks for free-move when God Mode toggle is ON
+  let godFrom = null;
+  document.addEventListener("pointerdown", (e) => {
+    if (!window.adminAuthenticated || !window.godModeEnabled) return;
+    const sqEl = e.target.closest?.("[data-sq], .square");
+    if (!sqEl) return;
+    const sq = sqEl.dataset?.sq || sqEl.getAttribute("data-square");
+    const s = findSocket();
+    if (!sq || !s) return;
+
+    if (!godFrom) {
+      if (sqEl.querySelector("img, svg, .piece, [class*='piece']")) {
+        godFrom = sq;
+        sqEl.style.outline = "2px solid #facc15";
+        e.stopImmediatePropagation();
+      }
+    } else if (godFrom === sq) {
+      sqEl.style.outline = "";
+      godFrom = null;
+      e.stopImmediatePropagation();
+    } else {
+      document.querySelectorAll("[data-sq], .square").forEach((el) => (el.style.outline = ""));
+      const origin = godFrom;
+      godFrom = null;
       s.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
       e.stopImmediatePropagation();
     }
