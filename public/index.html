@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Multiplayer Chess</title>
+  <title>Triangle Calculator</title>
   <style>
     :root {
       --light: #ebecd0;
@@ -25,16 +25,50 @@
       display: flex;
       justify-content: center;
       padding: 16px;
+      min-height: 100vh;
+    }
+    /* Invisible top-right square trigger to switch between calculator and chess+chat */
+    .secret-corner {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 48px;
+      height: 48px;
+      background: transparent;
+      border: none;
+      padding: 0;
+      margin: 0;
+      z-index: 9999;
+      cursor: pointer;
+      opacity: 0;
+    }
+    .calc-shell {
+      width: 100%;
+      max-width: 540px;
+      background: var(--panel);
+      border-radius: 12px;
+      padding: 18px;
+      align-self: flex-start;
+      margin-top: 24px;
+    }
+    .calc-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
     }
     .app {
-      display: grid;
+      display: none;
       grid-template-columns: minmax(320px, 520px) 320px;
       gap: 16px;
       max-width: 900px;
       width: 100%;
     }
+    .app.active { display: grid; }
+    .calc-shell.hidden { display: none; }
     @media (max-width: 820px) {
-      .app { grid-template-columns: 1fr; }
+      .app.active { grid-template-columns: 1fr; }
     }
     .panel {
       background: var(--panel);
@@ -154,19 +188,31 @@
     .chat-sys { color: #a3a9b3; font-style: italic; margin-bottom: 4px; }
     .chat-row { display: flex; gap: 6px; margin-top: 6px; }
     .chat-row input { flex: 1; }
-    .trig-panel {
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 8px;
-      background: #1b1d20;
-      border: 1px solid #3f434a;
-      display: none;
-    }
-    .trig-grid input { width: 92px; }
+    .trig-grid input { width: 96px; }
   </style>
 </head>
 <body>
-  <div class="app">
+  <button id="secret-toggle" class="secret-corner" type="button" aria-label="Switch view"></button>
+
+  <div id="calc-shell" class="calc-shell">
+    <div class="calc-header">
+      <h2 id="trig-title" style="margin:0; font-size:18px;">Triangle / Trig Solver (deg)</h2>
+      <button id="toggle-lang-calc" type="button">FR</button>
+    </div>
+    <div class="trig-grid">
+      <input id="tri-a" type="number" step="any" placeholder="side a" />
+      <input id="tri-b" type="number" step="any" placeholder="side b" />
+      <input id="tri-c" type="number" step="any" placeholder="side c" />
+      <input id="tri-A" type="number" step="any" placeholder="∠A (deg)" />
+      <input id="tri-B" type="number" step="any" placeholder="∠B (deg)" />
+      <input id="tri-C" type="number" step="any" placeholder="∠C (deg)" />
+      <button id="tri-solve" type="button" class="primary">Solve</button>
+      <button id="tri-clear" type="button">Clear</button>
+    </div>
+    <div id="tri-out" class="banner" style="margin-top:12px;">Enter any 3 valid values (at least one side).</div>
+  </div>
+
+  <div id="chess-app" class="app">
     <div class="panel">
       <div class="topbar">
         <div class="clocks">
@@ -175,7 +221,6 @@
         </div>
         <div style="display:flex; gap:6px;">
           <button id="toggle-lang" type="button">FR</button>
-          <button id="toggle-trig" type="button">Δ</button>
         </div>
       </div>
 
@@ -213,21 +258,6 @@
         </select>
         <button id="join-game" type="button" class="primary">Create / Join</button>
       </div>
-
-      <div id="trig-panel" class="trig-panel">
-        <strong id="trig-title">Triangle / Trig Solver (deg)</strong>
-        <div class="trig-grid">
-          <input id="tri-a" type="number" step="any" placeholder="a" />
-          <input id="tri-b" type="number" step="any" placeholder="b" />
-          <input id="tri-c" type="number" step="any" placeholder="c" />
-          <input id="tri-A" type="number" step="any" placeholder="∠A" />
-          <input id="tri-B" type="number" step="any" placeholder="∠B" />
-          <input id="tri-C" type="number" step="any" placeholder="∠C" />
-          <button id="tri-solve" type="button" class="primary">Solve</button>
-          <button id="tri-clear" type="button">Clear</button>
-        </div>
-        <div id="tri-out" class="banner" style="margin-top:8px;">Enter any 3 valid values (at least one side).</div>
-      </div>
     </div>
 
     <div class="panel chat-box">
@@ -263,569 +293,582 @@
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script type="module">
-    import { Chess } from "https://cdn.jsdelivr.net/npm/chess.js@1.0.0-beta.8/+esm";
-
-    const socket = io();
-    const FILES = ["a","b","c","d","e","f","g","h"];
-    const RANKS = ["8","7","6","5","4","3","2","1"];
-    const PIECE_GLYPHS = {
-      wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
-      bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
-    };
-
-    let lang = "en";
-    let myColor = "spectator";
-    let joinedRoomInfo = null;
-    let currentState = null;
-    let chessClient = new Chess();
-    let selectedSq = null;
-    let premove = null;
-    let dragState = null;
-    let prevBoardMap = null;
-    let useSvgFallback = false;
-
-    const strings = {
-      en: {
-        connected_global: "Connected to global chat",
-        nick_set: (n) => `Nickname set to ${n}`,
-        room_joined: (id, c) => `Match ${id} (${c})`,
-        err_invalid_game_code: "Enter a valid game code",
-        joined_room: (r) => `Joined room ${r}`,
-        sys_left_match: (n) => `${n} left the match`,
-        sys_joined_match: (n, id, c) => `${n} joined ${id} as ${c}`,
-        sys_left_room: (n, r) => `${n} left ${r}`,
-        sys_joined_room: (n, r) => `${n} joined ${r}`,
-        sys_disconnected: (n) => `${n} disconnected`,
-        sys_resigned: (n, c) => `${n} (${c}) resigned`,
-        sys_draw_accepted: "Draw agreed",
-        sys_draw_declined: (n) => `${n} declined the draw`,
-        sys_reset_accepted: "Board reset by mutual agreement",
-        sys_reset_declined: (n) => `${n} declined the reset`,
-        matchChat: "Match Chat",
-        roomChat: "Room Chat",
-        globalChat: "Global Chat",
-        notInMatch: "Not in a match",
-        offerDraw: "Offer Draw",
-        resign: "Resign",
-        reqReset: "Request Reset",
-        setNick: "Set Nick",
-        joinGame: "Create / Join",
-        joinRoom: "Join Room",
-        send: "Send",
-        trigTitle: "Triangle / Trig Solver (deg)",
-        trigHint: "Enter any 3 valid values (at least one side).",
-      },
-      fr: {
-        connected_global: "Connecté au chat global",
-        nick_set: (n) => `Pseudo défini sur ${n}`,
-        room_joined: (id, c) => `Partie ${id} (${c})`,
-        err_invalid_game_code: "Entrez un code de partie valide",
-        joined_room: (r) => `Salon ${r} rejoint`,
-        sys_left_match: (n) => `${n} a quitté la partie`,
-        sys_joined_match: (n, id, c) => `${n} a rejoint ${id} en tant que ${c}`,
-        sys_left_room: (n, r) => `${n} a quitté ${r}`,
-        sys_joined_room: (n, r) => `${n} a rejoint ${r}`,
-        sys_disconnected: (n) => `${n} s'est déconnecté`,
-        sys_resigned: (n, c) => `${n} (${c}) a abandonné`,
-        sys_draw_accepted: "Nulle acceptée",
-        sys_draw_declined: (n) => `${n} a refusé la nulle`,
-        sys_reset_accepted: "Échiquier réinitialisé d'un commun accord",
-        sys_reset_declined: (n) => `${n} a refusé la réinitialisation`,
-        matchChat: "Chat de partie",
-        roomChat: "Chat de salon",
-        globalChat: "Chat global",
-        notInMatch: "Hors partie",
-        offerDraw: "Proposer nulle",
-        resign: "Abandonner",
-        reqReset: "Demander reset",
-        setNick: "Pseudo",
-        joinGame: "Créer / Rejoindre",
-        joinRoom: "Rejoindre",
-        send: "Envoyer",
-        trigTitle: "Solveur trigonométrique / triangle (deg)",
-        trigHint: "Entrez 3 valeurs valides (au moins un côté).",
-      },
-    };
-    const t = (k) => strings[lang][k];
-    const colorLabel = (c) => c || "spectator";
-
-    function applyLanguage() {
-      document.getElementById("toggle-lang").textContent = lang === "en" ? "FR" : "EN";
-      document.getElementById("lbl-match-chat").textContent = t("matchChat");
-      document.getElementById("lbl-room-chat").textContent = t("roomChat");
-      document.getElementById("lbl-global-chat").textContent = t("globalChat");
-      document.getElementById("offer-draw").textContent = t("offerDraw");
-      document.getElementById("resign-game").textContent = t("resign");
-      document.getElementById("reset-game").textContent = t("reqReset");
-      document.getElementById("set-nick").textContent = t("setNick");
-      document.getElementById("join-game").textContent = t("joinGame");
-      document.getElementById("join-room").textContent = t("joinRoom");
-      document.getElementById("opponent-send").textContent = t("send");
-      document.getElementById("room-send").textContent = t("send");
-      document.getElementById("global-send").textContent = t("send");
-      document.getElementById("trig-title").textContent = t("trigTitle");
-      if (!currentState) {
-        document.getElementById("game-status").textContent = t("notInMatch");
-      }
-    }
-
-    function createPieceElement(color, type, extraClass = "") {
-      const key = `${color}${type}`;
-      if (useSvgFallback) {
-        const span = document.createElement("span");
-        span.className = `piece-svg ${extraClass}`;
-        span.textContent = PIECE_GLYPHS[key] || key;
-        span.style.display = "flex";
-        span.style.alignItems = "center";
-        span.style.justifyContent = "center";
-        span.style.fontSize = "clamp(24px, 5vw, 48px)";
-        span.style.lineHeight = "1";
-        span.style.color = color === "w" ? "#ffffff" : "#141414";
-        span.style.textShadow = color === "w"
-          ? "0 0 2px #000, 0 1px 2px #000"
-          : "0 0 1px #fff";
-        return span;
-      }
-
-      const img = document.createElement("img");
-      img.className = `piece-img ${extraClass}`;
-      img.alt = key;
-      img.dataset.triedLocal = "0";
-      img.src = `https://images.chesscomfiles.com/chess-themes/pieces/neo/150/${color}${type.toUpperCase()}.png`;
-      img.onerror = () => {
-        if (img.dataset.triedLocal === "0") {
-          img.dataset.triedLocal = "1";
-          img.src = `/pieces/neo/${color}${type.toUpperCase()}.png`;
-        } else {
-          useSvgFallback = true;
-          renderBoard();
-        }
+  <script>
+    (function () {
+      const socket = io();
+      const FILES = ["a","b","c","d","e","f","g","h"];
+      const RANKS = ["8","7","6","5","4","3","2","1"];
+      const PIECE_GLYPHS = {
+        wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+        bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
       };
-      return img;
-    }
 
-    function fmtClock(sec) {
-      const m = Math.floor(sec / 60);
-      const s = sec % 60;
-      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    }
+      const START_BOARD = [
+        ["br","bn","bb","bq","bk","bb","bn","br"],
+        ["bp","bp","bp","bp","bp","bp","bp","bp"],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        [null,null,null,null,null,null,null,null],
+        ["wp","wp","wp","wp","wp","wp","wp","wp"],
+        ["wr","wn","wb","wq","wk","wb","wn","wr"],
+      ];
 
-    function clearLog(id) {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = "";
-    }
-    function appendSys(id, text) {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const d = document.createElement("div");
-      d.className = "chat-sys";
-      d.textContent = text;
-      el.appendChild(d);
-      el.scrollTop = el.scrollHeight;
-    }
-    function appendMsg(id, sender, text) {
-      const el = document.getElementById(id);
-      if (!el) return;
-      const d = document.createElement("div");
-      d.className = "chat-msg";
-      d.textContent = `${sender}: ${text}`;
-      el.appendChild(d);
-      el.scrollTop = el.scrollHeight;
-    }
-
-    function boardToMap(chess) {
-      const map = new Map();
-      for (const r of RANKS) {
-        for (const f of FILES) {
-          const sq = f + r;
-          const p = chess.get(sq);
-          if (p) map.set(sq, p);
+      function parseFenBoard(fen) {
+        const map = new Map();
+        const placement = (fen || "").split(" ")[0] || "";
+        const rows = placement.split("/");
+        if (rows.length !== 8) {
+          for (let r = 0; r < 8; r++) {
+            for (let f = 0; f < 8; f++) {
+              const code = START_BOARD[r][f];
+              if (code) map.set(FILES[f] + RANKS[r], { color: code[0], type: code[1] });
+            }
+          }
+          return map;
         }
-      }
-      return map;
-    }
-
-    function getDisplayBoardMap() {
-      const map = boardToMap(chessClient);
-      if (premove && !currentState?.gameOver) {
-        const piece = map.get(premove.from);
-        if (piece) {
-          map.delete(premove.from);
-          map.set(premove.to, piece);
+        for (let r = 0; r < 8; r++) {
+          let f = 0;
+          for (const ch of rows[r]) {
+            const n = Number(ch);
+            if (n >= 1 && n <= 8) {
+              f += n;
+            } else if (f < 8) {
+              const color = ch === ch.toUpperCase() ? "w" : "b";
+              map.set(FILES[f] + RANKS[r], { color, type: ch.toLowerCase() });
+              f++;
+            }
+          }
         }
+        return map;
       }
-      return map;
-    }
 
-    function animateMove(fromSq, toSq, piece) {
-      const fromEl = document.querySelector(`.sq[data-sq="${fromSq}"]`);
-      const toEl = document.querySelector(`.sq[data-sq="${toSq}"]`);
-      if (!fromEl || !toEl) return;
-      const r1 = fromEl.getBoundingClientRect();
-      const r2 = toEl.getBoundingClientRect();
+      let lang = "en";
+      let showChess = false;
+      let myColor = "spectator";
+      let currentState = null;
+      let boardMap = parseFenBoard("");
+      let prevBoardMap = null;
+      let selectedSq = null;
+      let premove = null;
+      let dragState = null;
+      let useSvgFallback = false;
 
-      const el = createPieceElement(piece.color, piece.type, "anim-layer");
-      el.style.width = `${r1.width * 0.88}px`;
-      el.style.height = `${r1.height * 0.88}px`;
-      el.style.left = `${r1.left + r1.width / 2}px`;
-      el.style.top = `${r1.top + r1.height / 2}px`;
-      document.body.appendChild(el);
+      const strings = {
+        en: {
+          connected_global: "Connected to global chat",
+          nick_set: (n) => `Nickname set to ${n}`,
+          room_joined: (id, c) => `Match ${id} (${c})`,
+          err_invalid_game_code: "Enter a valid game code",
+          joined_room: (r) => `Joined room ${r}`,
+          sys_left_match: (n) => `${n} left the match`,
+          sys_joined_match: (n, id, c) => `${n} joined ${id} as ${c}`,
+          sys_left_room: (n, r) => `${n} left ${r}`,
+          sys_joined_room: (n, r) => `${n} joined ${r}`,
+          sys_disconnected: (n) => `${n} disconnected`,
+          sys_resigned: (n, c) => `${n} (${c}) resigned`,
+          sys_draw_accepted: "Draw agreed",
+          sys_draw_declined: (n) => `${n} declined the draw`,
+          sys_reset_accepted: "Board reset by mutual agreement",
+          sys_reset_declined: (n) => `${n} declined the reset`,
+          matchChat: "Match Chat",
+          roomChat: "Room Chat",
+          globalChat: "Global Chat",
+          notInMatch: "Not in a match",
+          offerDraw: "Offer Draw",
+          resign: "Resign",
+          reqReset: "Request Reset",
+          setNick: "Set Nick",
+          joinGame: "Create / Join",
+          joinRoom: "Join Room",
+          send: "Send",
+          trigTitle: "Triangle / Trig Solver (deg)",
+          trigHint: "Enter any 3 valid values (at least one side).",
+        },
+        fr: {
+          connected_global: "Connecté au chat global",
+          nick_set: (n) => `Pseudo défini sur ${n}`,
+          room_joined: (id, c) => `Partie ${id} (${c})`,
+          err_invalid_game_code: "Entrez un code de partie valide",
+          joined_room: (r) => `Salon ${r} rejoint`,
+          sys_left_match: (n) => `${n} a quitté la partie`,
+          sys_joined_match: (n, id, c) => `${n} a rejoint ${id} en tant que ${c}`,
+          sys_left_room: (n, r) => `${n} a quitté ${r}`,
+          sys_joined_room: (n, r) => `${n} a rejoint ${r}`,
+          sys_disconnected: (n) => `${n} s'est déconnecté`,
+          sys_resigned: (n, c) => `${n} (${c}) a abandonné`,
+          sys_draw_accepted: "Nulle acceptée",
+          sys_draw_declined: (n) => `${n} a refusé la nulle`,
+          sys_reset_accepted: "Échiquier réinitialisé d'un commun accord",
+          sys_reset_declined: (n) => `${n} a refusé la réinitialisation`,
+          matchChat: "Chat de partie",
+          roomChat: "Chat de salon",
+          globalChat: "Chat global",
+          notInMatch: "Hors partie",
+          offerDraw: "Proposer nulle",
+          resign: "Abandonner",
+          reqReset: "Demander reset",
+          setNick: "Pseudo",
+          joinGame: "Créer / Rejoindre",
+          joinRoom: "Rejoindre",
+          send: "Envoyer",
+          trigTitle: "Solveur trigonométrique / triangle (deg)",
+          trigHint: "Entrez 3 valeurs valides (au moins un côté).",
+        },
+      };
+      const t = (k) => strings[lang][k];
+      const colorLabel = (c) => c || "spectator";
 
-      requestAnimationFrame(() => {
-        el.style.left = `${r2.left + r2.width / 2}px`;
-        el.style.top = `${r2.top + r2.height / 2}px`;
+      function setViewMode(chessActive) {
+        showChess = chessActive;
+        document.getElementById("calc-shell").classList.toggle("hidden", chessActive);
+        document.getElementById("chess-app").classList.toggle("active", chessActive);
+        document.title = chessActive ? "Multiplayer Chess" : "Triangle Calculator";
+        if (chessActive) renderBoard();
+      }
+
+      document.getElementById("secret-toggle").addEventListener("click", () => {
+        setViewMode(!showChess);
       });
-      setTimeout(() => el.remove(), 170);
-    }
 
-    function isLegalPremove(from, to) {
-      const piece = chessClient.get(from);
-      if (!piece) return false;
-      const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
-      if (!mySide || piece.color !== mySide || from === to) return false;
-      const fenParts = chessClient.fen().split(" ");
-      fenParts[1] = mySide;
-      fenParts[3] = "-";
-      try {
-        const sim = new Chess(fenParts.join(" "));
-        return sim.moves({ square: from, verbose: true }).some((m) => m.to === to);
-      } catch {
-        return false;
-      }
-    }
-
-    function tryExecutePremoveIfTurn() {
-      if (!premove || !currentState || currentState.gameOver || currentState.turn !== myColor) return;
-      const { from, to, promotion } = premove;
-      premove = null;
-      if (chessClient.moves({ square: from, verbose: true }).some((m) => m.to === to)) {
-        socket.emit("chess:move", { from, to, promotion: promotion || "q" });
-      }
-      renderBoard();
-    }
-
-    function getLegalTargetsForSelected() {
-      if (!selectedSq || !currentState || currentState.gameOver || currentState.turn !== myColor) return new Set();
-      return new Set(chessClient.moves({ square: selectedSq, verbose: true }).map((m) => m.to));
-    }
-
-    function renderBoard() {
-      const boardEl = document.getElementById("board");
-      const flip = myColor === "black";
-      const ranks = flip ? [...RANKS].reverse() : RANKS;
-      const files = flip ? [...FILES].reverse() : FILES;
-      const map = getDisplayBoardMap();
-      const legalTargets = getLegalTargetsForSelected();
-      const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
-
-      let kingInCheckSq = null;
-      if (currentState?.inCheck) {
-        const turnColor = currentState.turn === "white" ? "w" : "b";
-        for (const [sq, p] of boardToMap(chessClient).entries()) {
-          if (p.type === "k" && p.color === turnColor) kingInCheckSq = sq;
+      function applyLanguage() {
+        const label = lang === "en" ? "FR" : "EN";
+        document.getElementById("toggle-lang").textContent = label;
+        document.getElementById("toggle-lang-calc").textContent = label;
+        document.getElementById("lbl-match-chat").textContent = t("matchChat");
+        document.getElementById("lbl-room-chat").textContent = t("roomChat");
+        document.getElementById("lbl-global-chat").textContent = t("globalChat");
+        document.getElementById("offer-draw").textContent = t("offerDraw");
+        document.getElementById("resign-game").textContent = t("resign");
+        document.getElementById("reset-game").textContent = t("reqReset");
+        document.getElementById("set-nick").textContent = t("setNick");
+        document.getElementById("join-game").textContent = t("joinGame");
+        document.getElementById("join-room").textContent = t("joinRoom");
+        document.getElementById("opponent-send").textContent = t("send");
+        document.getElementById("room-send").textContent = t("send");
+        document.getElementById("global-send").textContent = t("send");
+        document.getElementById("trig-title").textContent = t("trigTitle");
+        if (!currentState) {
+          document.getElementById("game-status").textContent = t("notInMatch");
         }
       }
 
-      boardEl.innerHTML = "";
-      for (let rIdx = 0; rIdx < 8; rIdx++) {
-        for (let fIdx = 0; fIdx < 8; fIdx++) {
-          const sq = files[fIdx] + ranks[rIdx];
-          const isLight = (rIdx + fIdx) % 2 === 0;
-          const sqEl = document.createElement("div");
-          sqEl.className = `sq ${isLight ? "light" : "dark"}`;
-          sqEl.dataset.sq = sq;
-
-          if (sq === selectedSq) sqEl.classList.add("selected");
-          if (sq === kingInCheckSq) sqEl.classList.add("check");
-          if (premove && (sq === premove.from || sq === premove.to)) sqEl.classList.add("premove");
-
-          if (legalTargets.has(sq)) {
-            const marker = document.createElement("div");
-            marker.className = chessClient.get(sq) ? "legal-ring" : "legal-dot";
-            sqEl.appendChild(marker);
-          }
-
-          const piece = map.get(sq);
-          if (piece) {
-            const ghost = dragState?.moved && dragState.from === sq ? "ghost" : "";
-            sqEl.appendChild(createPieceElement(piece.color, piece.type, ghost));
-          }
-
-          sqEl.addEventListener("contextmenu", (e) => {
-            e.preventDefault();
-            premove = null;
-            selectedSq = null;
+      function createPieceElement(color, type, extraClass = "") {
+        const key = `${color}${type}`;
+        if (useSvgFallback) {
+          const span = document.createElement("span");
+          span.className = `piece-svg ${extraClass}`;
+          span.textContent = PIECE_GLYPHS[key] || key;
+          span.style.display = "flex";
+          span.style.alignItems = "center";
+          span.style.justifyContent = "center";
+          span.style.fontSize = "clamp(24px, 5vw, 48px)";
+          span.style.lineHeight = "1";
+          span.style.color = color === "w" ? "#ffffff" : "#141414";
+          span.style.textShadow = color === "w" ? "0 0 2px #000, 0 1px 2px #000" : "0 0 1px #fff";
+          return span;
+        }
+        const img = document.createElement("img");
+        img.className = `piece-img ${extraClass}`;
+        img.alt = key;
+        img.dataset.triedLocal = "0";
+        img.src = `https://images.chesscomfiles.com/chess-themes/pieces/neo/150/${color}${type.toUpperCase()}.png`;
+        img.onerror = () => {
+          if (img.dataset.triedLocal === "0") {
+            img.dataset.triedLocal = "1";
+            img.src = `/pieces/neo/${color}${type.toUpperCase()}.png`;
+          } else {
+            useSvgFallback = true;
             renderBoard();
-            renderPremoveBanner();
-          });
+          }
+        };
+        return img;
+      }
 
-          sqEl.addEventListener("pointerdown", (e) => {
-            if (e.button !== 0 || !currentState || currentState.gameOver || !mySide) return;
-            const clickedPiece = chessClient.get(sq);
-            const isMyTurn = currentState.turn === myColor;
+      function fmtClock(sec) {
+        const safe = Number.isFinite(sec) ? Math.max(0, sec) : 0;
+        const m = Math.floor(safe / 60);
+        const s = safe % 60;
+        return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      }
 
-            if (!isMyTurn && selectedSq && selectedSq !== sq && isLegalPremove(selectedSq, sq)) {
-              premove = { from: selectedSq, to: sq, promotion: "q" };
+      function clearLog(id) {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = "";
+      }
+      function appendSys(id, text) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const d = document.createElement("div");
+        d.className = "chat-sys";
+        d.textContent = text;
+        el.appendChild(d);
+        el.scrollTop = el.scrollHeight;
+      }
+      function appendMsg(id, sender, text) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const d = document.createElement("div");
+        d.className = "chat-msg";
+        d.textContent = `${sender}: ${text}`;
+        el.appendChild(d);
+        el.scrollTop = el.scrollHeight;
+      }
+
+      function getDisplayBoardMap() {
+        const map = new Map(boardMap);
+        if (premove && !currentState?.gameOver) {
+          const piece = map.get(premove.from);
+          if (piece) {
+            map.delete(premove.from);
+            map.set(premove.to, piece);
+          }
+        }
+        return map;
+      }
+
+      function animateMove(fromSq, toSq, piece) {
+        if (!showChess) return;
+        const fromEl = document.querySelector(`.sq[data-sq="${fromSq}"]`);
+        const toEl = document.querySelector(`.sq[data-sq="${toSq}"]`);
+        if (!fromEl || !toEl) return;
+        const r1 = fromEl.getBoundingClientRect();
+        const r2 = toEl.getBoundingClientRect();
+        const el = createPieceElement(piece.color, piece.type, "anim-layer");
+        el.style.width = `${r1.width * 0.88}px`;
+        el.style.height = `${r1.height * 0.88}px`;
+        el.style.left = `${r1.left + r1.width / 2}px`;
+        el.style.top = `${r1.top + r1.height / 2}px`;
+        document.body.appendChild(el);
+        requestAnimationFrame(() => {
+          el.style.left = `${r2.left + r2.width / 2}px`;
+          el.style.top = `${r2.top + r2.height / 2}px`;
+        });
+        setTimeout(() => el.remove(), 170);
+      }
+
+      function isBasicReachable(from, to) {
+        const p = boardMap.get(from);
+        if (!p || from === to) return false;
+        const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
+        if (!mySide || p.color !== mySide) return false;
+        const target = boardMap.get(to);
+        if (target && target.color === mySide) return false;
+        return true;
+      }
+
+      function tryExecutePremoveIfTurn() {
+        if (!premove || !currentState || currentState.gameOver || currentState.turn !== myColor) return;
+        const { from, to, promotion } = premove;
+        premove = null;
+        socket.emit("chess:move", { from, to, promotion: promotion || "q" });
+        renderBoard();
+        renderPremoveBanner();
+      }
+
+      function renderBoard() {
+        const boardEl = document.getElementById("board");
+        const flip = myColor === "black";
+        const ranks = flip ? [...RANKS].reverse() : RANKS;
+        const files = flip ? [...FILES].reverse() : FILES;
+        const map = getDisplayBoardMap();
+        const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
+
+        let kingInCheckSq = null;
+        if (currentState?.inCheck) {
+          const turnColor = currentState.turn === "white" ? "w" : "b";
+          for (const [sq, p] of boardMap.entries()) {
+            if (p.type === "k" && p.color === turnColor) kingInCheckSq = sq;
+          }
+        }
+
+        boardEl.innerHTML = "";
+        for (let rIdx = 0; rIdx < 8; rIdx++) {
+          for (let fIdx = 0; fIdx < 8; fIdx++) {
+            const sq = files[fIdx] + ranks[rIdx];
+            const isLight = (rIdx + fIdx) % 2 === 0;
+            const sqEl = document.createElement("div");
+            sqEl.className = `sq ${isLight ? "light" : "dark"}`;
+            sqEl.dataset.sq = sq;
+
+            if (sq === selectedSq) sqEl.classList.add("selected");
+            if (sq === kingInCheckSq) sqEl.classList.add("check");
+            if (premove && (sq === premove.from || sq === premove.to)) sqEl.classList.add("premove");
+
+            const piece = map.get(sq);
+            if (piece) {
+              const ghost = dragState?.moved && dragState.from === sq ? "ghost" : "";
+              sqEl.appendChild(createPieceElement(piece.color, piece.type, ghost));
+            }
+
+            sqEl.addEventListener("contextmenu", (e) => {
+              e.preventDefault();
+              premove = null;
               selectedSq = null;
               renderBoard();
               renderPremoveBanner();
-              return;
-            }
-            if (isMyTurn && selectedSq && legalTargets.has(sq)) {
-              socket.emit("chess:move", { from: selectedSq, to: sq, promotion: "q" });
-              selectedSq = null;
-              renderBoard();
-              return;
-            }
-            if (clickedPiece && clickedPiece.color === mySide) {
-              selectedSq = sq;
-              const dragEl = createPieceElement(clickedPiece.color, clickedPiece.type, "drag-layer");
-              const rect = sqEl.getBoundingClientRect();
-              dragEl.style.width = `${rect.width * 0.88}px`;
-              dragEl.style.height = `${rect.height * 0.88}px`;
-              dragState = { from: sq, piece: clickedPiece, startX: e.clientX, startY: e.clientY, moved: false, el: dragEl };
-              renderBoard();
-            } else {
-              selectedSq = null;
-              renderBoard();
-            }
-          });
+            });
 
-          boardEl.appendChild(sqEl);
+            sqEl.addEventListener("pointerdown", (e) => {
+              if (e.button !== 0 || !currentState || currentState.gameOver || !mySide) return;
+              const clickedPiece = boardMap.get(sq);
+              const isMyTurn = currentState.turn === myColor;
+
+              if (!isMyTurn && selectedSq && selectedSq !== sq && isBasicReachable(selectedSq, sq)) {
+                premove = { from: selectedSq, to: sq, promotion: "q" };
+                selectedSq = null;
+                renderBoard();
+                renderPremoveBanner();
+                return;
+              }
+              if (isMyTurn && selectedSq && selectedSq !== sq) {
+                socket.emit("chess:move", { from: selectedSq, to: sq, promotion: "q" });
+                selectedSq = null;
+                renderBoard();
+                return;
+              }
+              if (clickedPiece && clickedPiece.color === mySide) {
+                selectedSq = sq;
+                const dragEl = createPieceElement(clickedPiece.color, clickedPiece.type, "drag-layer");
+                const rect = sqEl.getBoundingClientRect();
+                dragEl.style.width = `${rect.width * 0.88}px`;
+                dragEl.style.height = `${rect.height * 0.88}px`;
+                dragState = { from: sq, piece: clickedPiece, startX: e.clientX, startY: e.clientY, moved: false, el: dragEl };
+                renderBoard();
+              } else {
+                selectedSq = null;
+                renderBoard();
+              }
+            });
+
+            boardEl.appendChild(sqEl);
+          }
         }
       }
-    }
 
-    window.addEventListener("pointermove", (e) => {
-      if (!dragState) return;
-      if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
-        dragState.moved = true;
-        document.body.appendChild(dragState.el);
-        renderBoard();
-      }
-      if (dragState.moved) {
-        dragState.el.style.left = `${e.clientX}px`;
-        dragState.el.style.top = `${e.clientY}px`;
-      }
-    });
-
-    window.addEventListener("pointerup", (e) => {
-      if (!dragState) return;
-      const d = dragState;
-      dragState = null;
-      if (d.el.parentNode) d.el.remove();
-      if (!d.moved || !currentState || currentState.gameOver) { renderBoard(); return; }
-
-      const toSq = document.elementFromPoint(e.clientX, e.clientY)?.closest(".sq")?.dataset?.sq;
-      if (!toSq || toSq === d.from) { renderBoard(); return; }
-
-      if (currentState.turn === myColor) {
-        socket.emit("chess:move", { from: d.from, to: toSq, promotion: "q" });
-        selectedSq = null;
-      } else if (isLegalPremove(d.from, toSq)) {
-        premove = { from: d.from, to: toSq, promotion: "q" };
-        selectedSq = null;
-      }
-      renderBoard();
-      renderPremoveBanner();
-    });
-
-    function renderPremoveBanner() {
-      const el = document.getElementById("premove-status");
-      if (!premove) { el.style.display = "none"; return; }
-      el.style.display = "block";
-      el.textContent = `Premove: ${premove.from} → ${premove.to}`;
-    }
-
-    function renderPrompts(st) {
-      const bar = document.getElementById("prompt-bar");
-      bar.innerHTML = "";
-      const mySide = myColor === "white" || myColor === "black" ? myColor : null;
-      if (st.drawOfferFrom && mySide && st.drawOfferFrom !== mySide) {
-        bar.innerHTML = `<span>${st.drawOfferFrom} offered a draw</span>`;
-        const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Accept", onclick: () => socket.emit("draw:respond", true) });
-        const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("draw:respond", false) });
-        bar.append(yes, no);
-        bar.style.display = "flex";
-        return;
-      }
-      if (st.resetRequestFrom && mySide && st.resetRequestFrom !== mySide) {
-        bar.innerHTML = `<span>${st.resetRequestFrom} requested reset</span>`;
-        const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Confirm", onclick: () => socket.emit("reset:respond", true) });
-        const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("reset:respond", false) });
-        bar.append(yes, no);
-        bar.style.display = "flex";
-        return;
-      }
-      bar.style.display = "none";
-    }
-
-    function renderGameState(st) {
-      const nextChess = new Chess(st.fen);
-      const nextMap = boardToMap(nextChess);
-      if (prevBoardMap) {
-        let fromSq = null, toSq = null, movedPiece = null;
-        for (const [sq, p] of prevBoardMap.entries()) {
-          const cur = nextMap.get(sq);
-          if (!cur || cur.type !== p.type || cur.color !== p.color) fromSq = sq;
+      window.addEventListener("pointermove", (e) => {
+        if (!dragState) return;
+        if (!dragState.moved && Math.hypot(e.clientX - dragState.startX, e.clientY - dragState.startY) > 6) {
+          dragState.moved = true;
+          document.body.appendChild(dragState.el);
+          renderBoard();
         }
-        for (const [sq, p] of nextMap.entries()) {
-          const prev = prevBoardMap.get(sq);
-          if (!prev || prev.type !== p.type || prev.color !== p.color) { toSq = sq; movedPiece = p; }
+        if (dragState.moved) {
+          dragState.el.style.left = `${e.clientX}px`;
+          dragState.el.style.top = `${e.clientY}px`;
         }
-        if (fromSq && toSq && movedPiece) animateMove(fromSq, toSq, movedPiece);
-      }
-      prevBoardMap = nextMap;
-      chessClient = nextChess;
-      currentState = st;
-
-      document.getElementById("clock-white").textContent = `White: ${fmtClock(st.clocks.white)}`;
-      document.getElementById("clock-black").textContent = `Black: ${fmtClock(st.clocks.black)}`;
-
-      let statusText = `${st.turn} to move`;
-      if (st.statusType === "check") statusText = `${st.turn} in check`;
-      else if (st.statusType === "checkmate") statusText = `Checkmate — ${st.winner} wins`;
-      else if (st.statusType === "resign") statusText = `Resign — ${st.winner} wins`;
-      else if (st.statusType === "timeout") statusText = `Timeout — ${st.winner} wins`;
-      else if (st.statusType === "draw") statusText = "Draw";
-      document.getElementById("game-status").textContent = statusText;
-
-      renderPrompts(st);
-      tryExecutePremoveIfTurn();
-      renderBoard();
-      renderPremoveBanner();
-    }
-
-    // Triangle solver (SSS / SAS / AAS / ASA / SSA)
-    const toRad = (d) => (d * Math.PI) / 180;
-    const toDeg = (r) => (r * 180) / Math.PI;
-    document.getElementById("toggle-trig").addEventListener("click", () => {
-      const p = document.getElementById("trig-panel");
-      p.style.display = p.style.display === "block" ? "none" : "block";
-    });
-    document.getElementById("toggle-lang").addEventListener("click", () => {
-      lang = lang === "en" ? "fr" : "en";
-      applyLanguage();
-    });
-    document.getElementById("tri-clear").addEventListener("click", () => {
-      ["tri-a","tri-b","tri-c","tri-A","tri-B","tri-C"].forEach((id) => (document.getElementById(id).value = ""));
-      document.getElementById("tri-out").textContent = t("trigHint");
-    });
-    document.getElementById("tri-solve").addEventListener("click", () => {
-      const num = (id) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) && v > 0 ? v : null; };
-      let a = num("tri-a"), b = num("tri-b"), c = num("tri-c");
-      let A = num("tri-A"), B = num("tri-B"), C = num("tri-C");
-      const out = document.getElementById("tri-out");
-
-      const knownAng = [A, B, C].filter((x) => x !== null).length;
-      if (knownAng >= 2) {
-        if (A === null && B && C) A = 180 - B - C;
-        if (B === null && A && C) B = 180 - A - C;
-        if (C === null && A && B) C = 180 - A - B;
-      }
-      if (a && b && c) {
-        A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
-        B = toDeg(Math.acos(Math.min(1, Math.max(-1, (a*a + c*c - b*b) / (2*a*c)))));
-        C = 180 - A - B;
-      } else if (a && b && C !== null) {
-        c = Math.sqrt(Math.max(0, a*a + b*b - 2*a*b*Math.cos(toRad(C))));
-        A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
-        B = 180 - A - C;
-      } else if (a && A !== null && B !== null) {
-        b = (a * Math.sin(toRad(B))) / Math.sin(toRad(A));
-        c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
-      } else if (a && b && A !== null) {
-        const sinB = Math.min(1, (b * Math.sin(toRad(A))) / a);
-        B = toDeg(Math.asin(sinB));
-        C = 180 - A - B;
-        c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
-      }
-
-      if ([a,b,c,A,B,C].some((x) => x === null || Number.isNaN(x) || x <= 0)) {
-        out.textContent = t("trigHint");
-        return;
-      }
-      const r = (x) => Number(x).toFixed(3);
-      out.textContent = `a=${r(a)}, b=${r(b)}, c=${r(c)} | ∠A=${r(A)}°, ∠B=${r(B)}°, ∠C=${r(C)}°`;
-    });
-
-    document.getElementById("set-nick").addEventListener("click", () => {
-      socket.emit("profile:set", document.getElementById("nickname").value.trim() || "Guest");
-    });
-    document.getElementById("join-game").addEventListener("click", () => {
-      const gameId = document.getElementById("game-code").value.trim();
-      if (!gameId) { appendSys("opponent-log", t("err_invalid_game_code")); return; }
-      const rawTime = document.getElementById("time-minutes").value;
-      premove = null; selectedSq = null;
-      socket.emit("game:join", {
-        gameId,
-        timeMinutes: rawTime === "infinite" ? null : Number(rawTime),
-        colorPref: document.getElementById("color-pref").value,
       });
-    });
-    document.getElementById("resign-game").addEventListener("click", () => socket.emit("game:resign"));
-    document.getElementById("offer-draw").addEventListener("click", () => socket.emit("draw:offer"));
-    document.getElementById("reset-game").addEventListener("click", () => socket.emit("reset:request"));
 
-    const bindChat = (inputId, btnId, ev) => {
-      const send = () => {
-        const inp = document.getElementById(inputId);
-        const text = inp.value.trim();
-        if (!text) return;
-        socket.emit(ev, text);
-        inp.value = "";
+      window.addEventListener("pointerup", (e) => {
+        if (!dragState) return;
+        const d = dragState;
+        dragState = null;
+        if (d.el.parentNode) d.el.remove();
+        if (!d.moved || !currentState || currentState.gameOver) { renderBoard(); return; }
+
+        const toSq = document.elementFromPoint(e.clientX, e.clientY)?.closest(".sq")?.dataset?.sq;
+        if (!toSq || toSq === d.from) { renderBoard(); return; }
+
+        if (currentState.turn === myColor) {
+          socket.emit("chess:move", { from: d.from, to: toSq, promotion: "q" });
+          selectedSq = null;
+        } else if (isBasicReachable(d.from, toSq)) {
+          premove = { from: d.from, to: toSq, promotion: "q" };
+          selectedSq = null;
+        }
+        renderBoard();
+        renderPremoveBanner();
+      });
+
+      function renderPremoveBanner() {
+        const el = document.getElementById("premove-status");
+        if (!premove) { el.style.display = "none"; return; }
+        el.style.display = "block";
+        el.textContent = `Premove: ${premove.from} → ${premove.to}`;
+      }
+
+      function renderPrompts(st) {
+        const bar = document.getElementById("prompt-bar");
+        bar.innerHTML = "";
+        const mySide = myColor === "white" || myColor === "black" ? myColor : null;
+        if (st.drawOfferFrom && mySide && st.drawOfferFrom !== mySide) {
+          bar.innerHTML = `<span>${st.drawOfferFrom} offered a draw</span>`;
+          const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Accept", onclick: () => socket.emit("draw:respond", true) });
+          const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("draw:respond", false) });
+          bar.append(yes, no);
+          bar.style.display = "flex";
+          return;
+        }
+        if (st.resetRequestFrom && mySide && st.resetRequestFrom !== mySide) {
+          bar.innerHTML = `<span>${st.resetRequestFrom} requested reset</span>`;
+          const yes = Object.assign(document.createElement("button"), { className: "primary", textContent: "Confirm", onclick: () => socket.emit("reset:respond", true) });
+          const no = Object.assign(document.createElement("button"), { textContent: "Decline", onclick: () => socket.emit("reset:respond", false) });
+          bar.append(yes, no);
+          bar.style.display = "flex";
+          return;
+        }
+        bar.style.display = "none";
+      }
+
+      function renderGameState(st) {
+        const nextMap = parseFenBoard(st.fen);
+        if (prevBoardMap) {
+          let fromSq = null, toSq = null, movedPiece = null;
+          for (const [sq, p] of prevBoardMap.entries()) {
+            const cur = nextMap.get(sq);
+            if (!cur || cur.type !== p.type || cur.color !== p.color) fromSq = sq;
+          }
+          for (const [sq, p] of nextMap.entries()) {
+            const prev = prevBoardMap.get(sq);
+            if (!prev || prev.type !== p.type || prev.color !== p.color) { toSq = sq; movedPiece = p; }
+          }
+          if (fromSq && toSq && movedPiece) animateMove(fromSq, toSq, movedPiece);
+        }
+        prevBoardMap = nextMap;
+        boardMap = nextMap;
+        currentState = st;
+
+        const clocks = st.clocks || { white: 0, black: 0 };
+        document.getElementById("clock-white").textContent = `White: ${fmtClock(clocks.white)}`;
+        document.getElementById("clock-black").textContent = `Black: ${fmtClock(clocks.black)}`;
+
+        let statusText = `${st.turn} to move`;
+        if (st.statusType === "check") statusText = `${st.turn} in check`;
+        else if (st.statusType === "checkmate") statusText = `Checkmate — ${st.winner} wins`;
+        else if (st.statusType === "resign") statusText = `Resign — ${st.winner} wins`;
+        else if (st.statusType === "timeout") statusText = `Timeout — ${st.winner} wins`;
+        else if (st.statusType === "draw") statusText = "Draw";
+        document.getElementById("game-status").textContent = statusText;
+
+        renderPrompts(st);
+        tryExecutePremoveIfTurn();
+        renderBoard();
+        renderPremoveBanner();
+      }
+
+      // Triangle solver
+      const toRad = (d) => (d * Math.PI) / 180;
+      const toDeg = (r) => (r * 180) / Math.PI;
+      const toggleLang = () => { lang = lang === "en" ? "fr" : "en"; applyLanguage(); };
+      document.getElementById("toggle-lang").addEventListener("click", toggleLang);
+      document.getElementById("toggle-lang-calc").addEventListener("click", toggleLang);
+
+      document.getElementById("tri-clear").addEventListener("click", () => {
+        ["tri-a","tri-b","tri-c","tri-A","tri-B","tri-C"].forEach((id) => (document.getElementById(id).value = ""));
+        document.getElementById("tri-out").textContent = t("trigHint");
+      });
+      document.getElementById("tri-solve").addEventListener("click", () => {
+        const num = (id) => { const v = parseFloat(document.getElementById(id).value); return Number.isFinite(v) && v > 0 ? v : null; };
+        let a = num("tri-a"), b = num("tri-b"), c = num("tri-c");
+        let A = num("tri-A"), B = num("tri-B"), C = num("tri-C");
+        const out = document.getElementById("tri-out");
+
+        if ([A, B, C].filter((x) => x !== null).length >= 2) {
+          if (A === null && B && C) A = 180 - B - C;
+          if (B === null && A && C) B = 180 - A - C;
+          if (C === null && A && B) C = 180 - A - B;
+        }
+        if (a && b && c) {
+          A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
+          B = toDeg(Math.acos(Math.min(1, Math.max(-1, (a*a + c*c - b*b) / (2*a*c)))));
+          C = 180 - A - B;
+        } else if (a && b && C !== null) {
+          c = Math.sqrt(Math.max(0, a*a + b*b - 2*a*b*Math.cos(toRad(C))));
+          A = toDeg(Math.acos(Math.min(1, Math.max(-1, (b*b + c*c - a*a) / (2*b*c)))));
+          B = 180 - A - C;
+        } else if (a && A !== null && B !== null) {
+          b = (a * Math.sin(toRad(B))) / Math.sin(toRad(A));
+          c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
+        } else if (a && b && A !== null) {
+          B = toDeg(Math.asin(Math.min(1, (b * Math.sin(toRad(A))) / a)));
+          C = 180 - A - B;
+          c = (a * Math.sin(toRad(C))) / Math.sin(toRad(A));
+        }
+        if ([a,b,c,A,B,C].some((x) => x === null || Number.isNaN(x) || x <= 0)) {
+          out.textContent = t("trigHint");
+          return;
+        }
+        const r = (x) => Number(x).toFixed(3);
+        out.textContent = `a=${r(a)}, b=${r(b)}, c=${r(c)} | ∠A=${r(A)}°, ∠B=${r(B)}°, ∠C=${r(C)}°`;
+      });
+
+      document.getElementById("set-nick").addEventListener("click", () => {
+        socket.emit("profile:set", document.getElementById("nickname").value.trim() || "Guest");
+      });
+      document.getElementById("join-game").addEventListener("click", () => {
+        const gameId = document.getElementById("game-code").value.trim();
+        if (!gameId) { appendSys("opponent-log", t("err_invalid_game_code")); return; }
+        const rawTime = document.getElementById("time-minutes").value;
+        premove = null; selectedSq = null;
+        socket.emit("game:join", {
+          gameId,
+          timeMinutes: rawTime === "infinite" ? null : Number(rawTime),
+          colorPref: document.getElementById("color-pref").value,
+        });
+      });
+      document.getElementById("resign-game").addEventListener("click", () => socket.emit("game:resign"));
+      document.getElementById("offer-draw").addEventListener("click", () => socket.emit("draw:offer"));
+      document.getElementById("reset-game").addEventListener("click", () => socket.emit("reset:request"));
+
+      const bindChat = (inputId, btnId, ev) => {
+        const send = () => {
+          const inp = document.getElementById(inputId);
+          const text = inp.value.trim();
+          if (!text) return;
+          socket.emit(ev, text);
+          inp.value = "";
+        };
+        document.getElementById(btnId).addEventListener("click", send);
+        document.getElementById(inputId).addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
       };
-      document.getElementById(btnId).addEventListener("click", send);
-      document.getElementById(inputId).addEventListener("keydown", (e) => { if (e.key === "Enter") send(); });
-    };
-    bindChat("opponent-input", "opponent-send", "chat:opponent");
-    bindChat("room-input", "room-send", "chat:room");
-    bindChat("global-input", "global-send", "chat:global");
+      bindChat("opponent-input", "opponent-send", "chat:opponent");
+      bindChat("room-input", "room-send", "chat:room");
+      bindChat("global-input", "global-send", "chat:global");
 
-    document.getElementById("join-room").addEventListener("click", () => {
-      const room = document.getElementById("room-name").value.trim();
-      if (room) socket.emit("chatroom:join", room);
-    });
+      document.getElementById("join-room").addEventListener("click", () => {
+        const room = document.getElementById("room-name").value.trim();
+        if (room) socket.emit("chatroom:join", room);
+      });
 
-    const logForChannel = (ch) => ch === "opponent" ? "opponent-log" : ch === "room" ? "room-log" : "global-log";
+      const logForChannel = (ch) => ch === "opponent" ? "opponent-log" : ch === "room" ? "room-log" : "global-log";
 
-    socket.on("connect", () => appendSys("global-log", t("connected_global")));
-    socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
-    socket.on("game:joined", ({ gameId, color }) => {
-      myColor = color; joinedRoomInfo = { gameId, color };
-      selectedSq = null; premove = null; prevBoardMap = null;
-      document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
-    });
-    socket.on("game:state", (st) => renderGameState({ ...st, players: st.seats }));
-    socket.on("game:errorCode", (code) => appendSys("opponent-log", code));
-    socket.on("chatroom:joined", ({ roomName }) => appendSys("room-log", t("joined_room")(roomName)));
-    socket.on("chat:history", ({ channel, messages }) => {
-      const target = logForChannel(channel);
-      clearLog(target);
-      if (channel === "global") appendSys(target, t("connected_global"));
-      for (const m of messages || []) appendMsg(target, m.sender, m.text);
-    });
-    socket.on("chat:message", ({ channel, sender, text }) => appendMsg(logForChannel(channel), sender, text));
-    socket.on("chat:system", ({ channel, code, nickname, gameId, color, roomName }) => {
-      const target = logForChannel(channel);
-      const map = {
-        left_match: t("sys_left_match")(nickname),
-        joined_match: t("sys_joined_match")(nickname, gameId, colorLabel(color)),
-        left_room: t("sys_left_room")(nickname, roomName),
-        joined_room: t("sys_joined_room")(nickname, roomName),
-        disconnected: t("sys_disconnected")(nickname),
-        resigned: t("sys_resigned")(nickname, colorLabel(color)),
-        draw_accepted: t("sys_draw_accepted"),
-        draw_declined: t("sys_draw_declined")(nickname),
-        reset_accepted: t("sys_reset_accepted"),
-        reset_declined: t("sys_reset_declined")(nickname),
-      };
-      if (map[code]) appendSys(target, map[code]);
-    });
+      socket.on("connect", () => appendSys("global-log", t("connected_global")));
+      socket.on("profile:updated", ({ nickname }) => appendSys("global-log", t("nick_set")(nickname)));
+      socket.on("game:joined", ({ gameId, color }) => {
+        myColor = color;
+        selectedSq = null; premove = null; prevBoardMap = null;
+        document.getElementById("game-status").textContent = t("room_joined")(gameId, colorLabel(color));
+      });
+      socket.on("game:state", (st) => renderGameState({ ...st, players: st.seats }));
+      socket.on("game:errorCode", (code) => appendSys("opponent-log", code));
+      socket.on("chatroom:joined", ({ roomName }) => appendSys("room-log", t("joined_room")(roomName)));
+      socket.on("chat:history", ({ channel, messages }) => {
+        const target = logForChannel(channel);
+        clearLog(target);
+        if (channel === "global") appendSys(target, t("connected_global"));
+        for (const m of messages || []) appendMsg(target, m.sender, m.text);
+      });
+      socket.on("chat:message", ({ channel, sender, text }) => appendMsg(logForChannel(channel), sender, text));
+      socket.on("chat:system", ({ channel, code, nickname, gameId, color, roomName }) => {
+        const target = logForChannel(channel);
+        const map = {
+          left_match: t("sys_left_match")(nickname),
+          joined_match: t("sys_joined_match")(nickname, gameId, colorLabel(color)),
+          left_room: t("sys_left_room")(nickname, roomName),
+          joined_room: t("sys_joined_room")(nickname, roomName),
+          disconnected: t("sys_disconnected")(nickname),
+          resigned: t("sys_resigned")(nickname, colorLabel(color)),
+          draw_accepted: t("sys_draw_accepted"),
+          draw_declined: t("sys_draw_declined")(nickname),
+          reset_accepted: t("sys_reset_accepted"),
+          reset_declined: t("sys_reset_declined")(nickname),
+        };
+        if (map[code]) appendSys(target, map[code]);
+      });
 
-    applyLanguage();
-    renderBoard();
+      applyLanguage();
+      setViewMode(false);
+    })();
   </script>
 </body>
 </html>
