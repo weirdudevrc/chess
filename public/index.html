@@ -378,7 +378,7 @@
     }
     .god-dock-row {
       display: grid;
-      grid-template-columns: repeat(2, 38px);
+      grid-template-columns: repeat(5, 38px);
       gap: 4px;
     }
     .god-dock-btn {
@@ -1639,7 +1639,10 @@
   });
 
   function getSq(target) {
-    const el = target?.closest?.("[data-sq], [data-square], .square") || null;
+    let el = target?.closest?.("[data-sq], [data-square], .square") || null;
+    if (!el && typeof document.elementsFromPoint === "function") {
+      // Fallback handled at call sites if needed
+    }
     if (!el) return { el: null, sq: null };
     const sq = (el.dataset?.sq || el.dataset?.square || el.getAttribute("data-square") || "").toLowerCase();
     return { el, sq: /^[a-h][1-8]$/.test(sq) ? sq : null };
@@ -1747,7 +1750,7 @@
     const godBtn = document.getElementById("god-mode-toggle");
     if (!dock) return;
 
-    const types = ["k", "q", "r", "b", "n", "p"];
+    const types = ["q", "r", "b", "n", "p"];
     const glyphs = {
       wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
       bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
