@@ -609,7 +609,7 @@
           selectedSq = null;
         } else {
           premoves.push({ from, to, promotion: promo });
-          selectedSq = to;
+          selectedSq = null;
           renderPremoveBanner();
         }
         renderBoard();
@@ -750,9 +750,13 @@
               const clickedPiece = map.get(sq);
               const isMyTurn = currentState.turn === myColor;
 
-              if (!isMyTurn && selectedSq && selectedSq !== sq && isTheoreticallyValidPremove(selectedSq, sq)) {
-                dispatchMoveOrPremove("premove", selectedSq, sq, map);
-                return;
+              if (!isMyTurn && selectedSq && selectedSq !== sq) {
+                const destPiece = map.get(sq);
+                const isFriendlyDest = destPiece && destPiece.color === mySide;
+                if (!isFriendlyDest && isTheoreticallyValidPremove(selectedSq, sq)) {
+                  dispatchMoveOrPremove("premove", selectedSq, sq, map);
+                  return;
+                }
               }
               if (isMyTurn && selectedSq && selectedSq !== sq) {
                 dispatchMoveOrPremove("live", selectedSq, sq, boardMap);
