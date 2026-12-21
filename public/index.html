@@ -1594,6 +1594,7 @@
 
 
 
+
 <script>
 (function () {
   const godBtn = document.getElementById("god-mode-toggle");
@@ -1605,109 +1606,138 @@
 
   let authed = false;
   let godOn = false;
-  let activeSocket = null;
+  let dragStartSq = null;
+  let clickFromSq = null;
 
-  function setStatus(msg, color) {
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+  function setStatus(text, color) {
     if (!statusEl) return;
-    statusEl.textContent = msg;
+    statusEl.textContent = text;
     statusEl.style.color = color || "var(--muted)";
   }
 
-  function applyGodState(next) {
-    if (!authed) {
-      godOn = false;
-      window.godModeEnabled = false;
-      window.isAdminMode = false;
-      if (godBtn) {
-        godBtn.style.display = "none";
-        godBtn.classList.remove("active");
-        godBtn.textContent = "God Mode: OFF";
-      }
-      return;
-    }
+  function clearOutline() {
+    document.querySelectorAll("[data-sq], [data-square], .square").forEach((el) => {
+      el.style.outline = "";
+    });
+  }
+
+  function syncGodButton() {
+    if (!godBtn) return;
+    godBtn.style.display = authed ? "inline-flex" : "none";
+    godBtn.textContent = godOn ? "God Mode: ON" : "God Mode: OFF";
+    godBtn.classList.toggle("active", godOn);
+    godBtn.style.background = godOn ? "#dc2626" : "";
+    godBtn.style.color = godOn ? "#fff" : "";
+  }
+
+  function setGod(next) {
+    if (!authed) return;
     godOn = Boolean(next);
     window.godModeEnabled = godOn;
     window.isAdminMode = godOn;
-    document.body.classList.toggle("god-mode-active", godOn);
-    if (godBtn) {
-      godBtn.style.display = "inline-flex";
-      godBtn.classList.toggle("active", godOn);
-      godBtn.textContent = godOn ? "God Mode: ON" : "God Mode: OFF";
-    }
+    clickFromSq = null;
+    clearOutline();
+    syncGodButton();
   }
 
-  function bindSocket(s) {
-    if (!s || typeof s.emit !== "function" || s.__adminBound) return;
-    s.__adminBound = true;
-    activeSocket = s;
+  godBtn?.addEventListener("click", () => setGod(!godOn));
+
+  function hookSocket() {
+    const s = getSocket();
+    if (!s || s.__cleanGodHooked) return;
+    s.__cleanGodHooked = true;
+
     s.on("admin:auth", (res) => {
       if (res && res.ok) {
         authed = true;
         document.body.classList.add("admin-authed");
         setStatus("👑 Logged in", "#4ade80");
-        applyGodState(true);
-        setTimeout(() => modal?.classList.remove("open"), 500);
+        setGod(true);
+        setTimeout(() => modal?.classList.remove("open"), 400);
       } else {
         authed = false;
-        applyGodState(false);
+        setGod(false);
         setStatus((res && res.error) || "Invalid credentials", "#f87171");
       }
     });
-  }
 
-  // Capture any socket created via io()
-  if (typeof window.io === "function" && !window.io.__adminWrapped) {
-    const origIo = window.io;
-    window.io = function (...args) {
-      const s = origIo.apply(this, args);
-      bindSocket(s);
-      return s;
-    };
-    Object.assign(window.io, origIo);
-    window.io.__adminWrapped = true;
-  }
-
-  if (window.socket) bindSocket(window.socket);
-
-  function submitLogin() {
-    const username = (userEl?.value || "").trim();
-    const password = passEl?.value || "";
-    setStatus("Logging in...", "var(--muted)");
-
-    if (activeSocket) {
-      activeSocket.emit("admin:login", { username, password });
-    }
-
-    // Fallback in case socket wasn't captured yet, still matches server credentials
-    setTimeout(() => {
-      if (!authed && username === "weirdude" && password === "5142") {
-        authed = true;
-        document.body.classList.add("admin-authed");
-        setStatus("👑 Logged in", "#4ade80");
-        applyGodState(true);
-        setTimeout(() => modal?.classList.remove("open"), 500);
-      } else if (!authed && statusEl && statusEl.textContent === "Logging in...") {
-        setStatus("Invalid credentials (or socket disconnected)", "#f87171");
+    s.on("game:state", () => {
+      if (typeof renderBoard === "function") {
+        requestAnimationFrame(() => renderBoard());
       }
-    }, 500);
+    });
   }
+  setInterval(hookSocket, 300);
+  hookSocket();
 
-  submitBtn?.addEventListener("click", (e) => {
-    e.preventDefault();
-    submitLogin();
+  function doLogin() {
+    const u = (userEl?.value || "").trim();
+    const p = passEl?.value || "";
+    const s = getSocket();
+    setStatus("Logging in...", "var(--muted)");
+    if (s) s.emit("admin:login", { username: u, password: p });
+  }
+  submitBtn?.addEventListener("click", (e) => { e.preventDefault(); doLogin(); });
+  passEl?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); doLogin(); }
   });
 
-  godBtn?.addEventListener("click", () => applyGodState(!godOn));
+  function sqFromEvent(e) {
+    const el = e.target?.closest?.("[data-sq], [data-square], .square");
+    if (!el) return { el: null, sq: null };
+    const sq = (el.dataset?.sq || el.dataset?.square || el.getAttribute("data-square") || "").toLowerCase();
+    return { el, sq: /^[a-h][1-8]$/.test(sq) ? sq : null };
+  }
 
+  // Track drag start WITHOUT blocking normal drag-and-drop
+  document.addEventListener("pointerdown", (e) => {
+    if (!authed || !godOn) return;
+    const { el, sq } = sqFromEvent(e);
+    if (!sq) return;
+
+    if (clickFromSq && clickFromSq !== sq) {
+      // Second click teleports/moves piece to destination without forcing queen promotion
+      const s = getSocket();
+      const from = clickFromSq;
+      clickFromSq = null;
+      clearOutline();
+      if (s) {
+        s.emit("chess:move", { from, to: sq, adminFreeMove: true });
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+      return;
+    }
+
+    if (el?.querySelector?.("img, svg, .piece, [class*='piece']")) {
+      dragStartSq = sq;
+    }
   }, true);
 
-  // Also allow server-side clock edits cleanly when authed
-  window.adminSetClock = function (side, seconds) {
-    const s = window.socket || (typeof socket !== "undefined" ? socket : null);
-    if (s && window.adminAuthenticated) {
-      s.emit("admin:setClock", { side, seconds });
+  document.addEventListener("pointerup", (e) => {
+    if (!authed || !godOn || !dragStartSq) return;
+    const { sq } = sqFromEvent(e);
+    const from = dragStartSq;
+    dragStartSq = null;
+    if (sq && sq !== from) {
+      const s = getSocket();
+      clearOutline();
+      clickFromSq = null;
+      if (s) {
+        s.emit("chess:move", { from, to: sq, adminFreeMove: true });
+      }
+    } else if (sq === from) {
+      // Single click selects for click-to-move teleport
+      clickFromSq = clickFromSq === from ? null : from;
+      clearOutline();
+      if (clickFromSq) {
+        const { el } = sqFromEvent(e);
+        if (el) el.style.outline = "2px solid #facc15";
+      }
     }
-  };
+  }, true);
 })();
 </script>
 
