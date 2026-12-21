@@ -543,8 +543,15 @@
           case "q":
             return df === 0 || dr === 0 || df === dr;
           case "p": {
-            const forward = mySide === "w" ? drSigned >= 1 : drSigned <= -1;
-            return forward && (df === 0 || df === 1);
+            const step = mySide === "w" ? 1 : -1;
+            const startRank = mySide === "w" ? 2 : 7;
+            // 1 square forward
+            if (df === 0 && drSigned === step) return true;
+            // 2 squares forward from starting rank
+            if (df === 0 && c1.r === startRank && drSigned === step * 2) return true;
+            // 1 square diagonally forward (captures / recaptures)
+            if (df === 1 && drSigned === step) return true;
+            return false;
           }
           default:
             return false;
