@@ -426,6 +426,16 @@ io.on("connection", (socket) => {
   });
 
 
+function setFenTurn(chess, turnColor) {
+  if (!chess || typeof chess.fen !== "function" || typeof chess.load !== "function") return;
+  const parts = chess.fen().split(" ");
+  if (parts.length >= 2 && parts[1] !== turnColor) {
+    parts[1] = turnColor;
+    if (parts.length >= 4) parts[3] = "-";
+    chess.load(parts.join(" "));
+  }
+}
+
   socket.on("admin:godMode", ({ enabled } = {}) => {
     if (!socket.data.isAdmin) return;
     const meta = socketMeta.get(socket.id);
