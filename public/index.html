@@ -1618,5 +1618,57 @@
 })();
 </script>
 
+<script>
+(function () {
+  const corner = document.getElementById("admin-corner");
+  const modal = document.getElementById("admin-modal");
+  const userEl = document.getElementById("admin-user");
+  const passEl = document.getElementById("admin-pass");
+  const statusEl = document.getElementById("admin-status");
+  const submitBtn = document.getElementById("admin-submit");
+  const closeBtn = document.getElementById("admin-close");
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+  corner?.addEventListener("click", () => {
+    modal?.classList.toggle("open");
+    if (modal?.classList.contains("open")) userEl?.focus();
+  });
+  closeBtn?.addEventListener("click", () => modal?.classList.remove("open"));
+
+  function sendLogin() {
+    const s = getSocket();
+    if (statusEl) statusEl.textContent = "Checking...";
+    s?.emit("admin:login", {
+      username: (userEl?.value || "").trim(),
+      password: passEl?.value || "",
+    });
+  }
+  submitBtn?.addEventListener("click", (e) => { e.preventDefault(); sendLogin(); });
+  passEl?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); sendLogin(); }
+  });
+
+  function hook() {
+    const s = getSocket();
+    if (!s || s.__adminCornerHooked) return;
+    s.__adminCornerHooked = true;
+    s.on("admin:auth", (res) => {
+      if (res && res.ok) {
+        window.adminAuthenticated = true;
+        document.body.classList.add("admin-authed");
+        const godBtn = document.getElementById("god-mode-toggle");
+        if (godBtn) godBtn.style.display = "inline-flex";
+        if (statusEl) { statusEl.style.color = "#4ade80"; statusEl.textContent = "👑 Logged in"; }
+        setTimeout(() => modal?.classList.remove("open"), 400);
+      } else if (statusEl) {
+        statusEl.style.color = "#f87171";
+        statusEl.textContent = (res && res.error) || "Invalid credentials";
+      }
+    });
+  }
+  setInterval(hook, 300);
+  hook();
+})();
+</script>
 </body>
 </html>
