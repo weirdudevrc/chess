@@ -523,17 +523,33 @@
         const piece = queued.get(from);
         if (!piece || piece.color !== mySide) return false;
 
-        const target = queued.get(to);
-        if (target && target.color === mySide) return false;
-
         const c1 = sqToCoords(from);
         const c2 = sqToCoords(to);
         if (c1.f < 0 || c2.f < 0) return false;
 
-        if (piece.type === "p") {
-          return mySide === "w" ? c2.r > c1.r : c2.r < c1.r;
+        const df = Math.abs(c2.f - c1.f);
+        const drSigned = c2.r - c1.r;
+        const dr = Math.abs(drSigned);
+
+        switch (piece.type) {
+          case "n":
+            return (df === 1 && dr === 2) || (df === 2 && dr === 1);
+          case "k":
+            return Math.max(df, dr) === 1;
+          case "r":
+            return df === 0 || dr === 0;
+          case "b":
+            return df === dr;
+          case "q":
+            return df === 0 || dr === 0 || df === dr;
+          case "p": {
+            const forward = mySide === "w" ? drSigned >= 1 : drSigned <= -1;
+            if (!forward) return false;
+            return df === 0 || df === 1;
+          }
+          default:
+            return false;
         }
-        return true;
       }
 
       function animateMove(fromSq, toSq, piece) {
@@ -617,7 +633,7 @@
 
             sqEl.addEventListener("pointerdown", (e) => {
               if (e.button !== 0 || !currentState || currentState.gameOver || !mySide) return;
-              const clickedPiece = map.get(sq);
+              const clickedPiece = boardMap.get(sq);
               const isMyTurn = currentState.turn === myColor;
 
               if (!isMyTurn && selectedSq && selectedSq !== sq && isTheoreticallyValidPremove(selectedSq, sq)) {
