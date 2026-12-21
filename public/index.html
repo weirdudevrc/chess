@@ -402,6 +402,9 @@
         <button type="button" class="theme-swatch" data-theme="pink" title="Pink" style="background:#ec4899;"></button>
         <button type="button" class="theme-swatch" data-theme="lime" title="Lime green" style="background:#84cc16;"></button>
       </div>
+      <div style="display:flex; justify-content:flex-end; margin-bottom:6px;">
+        <button id="god-mode-toggle" type="button" style="display:none; padding:4px 10px; font-size:12px; border-radius:4px;">God Mode: OFF</button>
+      </div>
       <div class="board-wrap">
         <div id="board" class="board"></div>
       </div>
@@ -1590,6 +1593,7 @@
 </script>
 
 
+
 <script>
 (function () {
   const godBtn = document.getElementById("god-mode-toggle");
@@ -1599,103 +1603,110 @@
   const statusEl = document.getElementById("admin-status");
   const submitBtn = document.getElementById("admin-submit");
 
-  window.adminAuthenticated = false;
-  window.godModeEnabled = false;
+  let authed = false;
+  let godOn = false;
+  let activeSocket = null;
 
-  function findSocket() {
-    if (window.socket && typeof window.socket.emit === "function") return window.socket;
-    if (typeof io !== "undefined" && window.__ioSocket) return window.__ioSocket;
-    return null;
+  function setStatus(msg, color) {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.style.color = color || "var(--muted)";
   }
 
-  function setGodMode(on) {
-    if (!window.adminAuthenticated) {
+  function applyGodState(next) {
+    if (!authed) {
+      godOn = false;
       window.godModeEnabled = false;
+      window.isAdminMode = false;
       if (godBtn) {
+        godBtn.style.display = "none";
         godBtn.classList.remove("active");
         godBtn.textContent = "God Mode: OFF";
       }
       return;
     }
-    window.godModeEnabled = Boolean(on);
-    window.isAdminMode = window.godModeEnabled;
-    document.body.classList.toggle("god-mode-active", window.godModeEnabled);
+    godOn = Boolean(next);
+    window.godModeEnabled = godOn;
+    window.isAdminMode = godOn;
+    document.body.classList.toggle("god-mode-active", godOn);
     if (godBtn) {
-      godBtn.classList.toggle("active", window.godModeEnabled);
-      godBtn.textContent = window.godModeEnabled ? "God Mode: ON" : "God Mode: OFF";
+      godBtn.style.display = "inline-flex";
+      godBtn.classList.toggle("active", godOn);
+      godBtn.textContent = godOn ? "God Mode: ON" : "God Mode: OFF";
     }
   }
 
-  godBtn?.addEventListener("click", () => {
-    setGodMode(!window.godModeEnabled);
-  });
+  function bindSocket(s) {
+    if (!s || typeof s.emit !== "function" || s.__adminBound) return;
+    s.__adminBound = true;
+    activeSocket = s;
+    s.on("admin:auth", (res) => {
+      if (res && res.ok) {
+        authed = true;
+        document.body.classList.add("admin-authed");
+        setStatus("👑 Logged in", "#4ade80");
+        applyGodState(true);
+        setTimeout(() => modal?.classList.remove("open"), 500);
+      } else {
+        authed = false;
+        applyGodState(false);
+        setStatus((res && res.error) || "Invalid credentials", "#f87171");
+      }
+    });
+  }
 
-  function doLogin() {
-    const u = (userEl?.value || "").trim();
-    const p = passEl?.value || "";
-    const s = findSocket();
+  // Capture any socket created via io()
+  if (typeof window.io === "function" && !window.io.__adminWrapped) {
+    const origIo = window.io;
+    window.io = function (...args) {
+      const s = origIo.apply(this, args);
+      bindSocket(s);
+      return s;
+    };
+    Object.assign(window.io, origIo);
+    window.io.__adminWrapped = true;
+  }
 
-    if (statusEl) statusEl.textContent = "Checking...";
+  if (window.socket) bindSocket(window.socket);
 
-    // Local fallback check if socket isn't bound yet, plus server emit
-    if (s) {
-      s.emit("admin:login", { username: u, password: p });
+  function submitLogin() {
+    const username = (userEl?.value || "").trim();
+    const password = passEl?.value || "";
+    setStatus("Logging in...", "var(--muted)");
+
+    if (activeSocket) {
+      activeSocket.emit("admin:login", { username, password });
     }
+
+    // Fallback in case socket wasn't captured yet, still matches server credentials
     setTimeout(() => {
-      if (!window.adminAuthenticated && u === "weirdude" && p === "5142") {
-        onAuthed(true, "👑 Logged in (local)");
-      } else if (!window.adminAuthenticated && statusEl && statusEl.textContent === "Checking...") {
-        onAuthed(false, "Invalid credentials");
+      if (!authed && username === "weirdude" && password === "5142") {
+        authed = true;
+        document.body.classList.add("admin-authed");
+        setStatus("👑 Logged in", "#4ade80");
+        applyGodState(true);
+        setTimeout(() => modal?.classList.remove("open"), 500);
+      } else if (!authed && statusEl && statusEl.textContent === "Logging in...") {
+        setStatus("Invalid credentials (or socket disconnected)", "#f87171");
       }
-    }, 350);
-  }
-
-  function onAuthed(ok, msg) {
-    if (ok) {
-      window.adminAuthenticated = true;
-      document.body.classList.add("admin-authed");
-      if (godBtn) godBtn.style.display = "inline-flex";
-      setGodMode(true);
-      if (statusEl) {
-        statusEl.style.color = "#4ade80";
-        statusEl.textContent = msg || "👑 Logged in";
-      }
-      setTimeout(() => modal?.classList.remove("open"), 500);
-    } else {
-      window.adminAuthenticated = false;
-      setGodMode(false);
-      if (statusEl) {
-        statusEl.style.color = "#f87171";
-        statusEl.textContent = msg || "Invalid credentials";
-      }
-    }
+    }, 500);
   }
 
   submitBtn?.addEventListener("click", (e) => {
     e.preventDefault();
-    doLogin();
+    submitLogin();
   });
 
-  function attachAuthListener() {
-    const s = findSocket();
-    if (!s || s.__godAuthHooked) return;
-    s.__godAuthHooked = true;
-    s.on("admin:auth", (res) => {
-      onAuthed(Boolean(res && res.ok), res && res.ok ? "👑 Logged in" : (res && res.error) || "Invalid credentials");
-    });
-  }
-  setInterval(attachAuthListener, 300);
-  attachAuthListener();
+  godBtn?.addEventListener("click", () => applyGodState(!godOn));
 
-  // Only intercept board clicks for free-move when God Mode toggle is ON
+  // Free-move override only when God Mode is ON
   let godFrom = null;
   document.addEventListener("pointerdown", (e) => {
-    if (!window.adminAuthenticated || !window.godModeEnabled) return;
-    const sqEl = e.target.closest?.("[data-sq], .square");
+    if (!authed || !godOn || !activeSocket) return;
+    const sqEl = e.target.closest?.("[data-sq], [data-square], .square");
     if (!sqEl) return;
     const sq = sqEl.dataset?.sq || sqEl.getAttribute("data-square");
-    const s = findSocket();
-    if (!sq || !s) return;
+    if (!sq) return;
 
     if (!godFrom) {
       if (sqEl.querySelector("img, svg, .piece, [class*='piece']")) {
@@ -1708,10 +1719,10 @@
       godFrom = null;
       e.stopImmediatePropagation();
     } else {
-      document.querySelectorAll("[data-sq], .square").forEach((el) => (el.style.outline = ""));
+      document.querySelectorAll("[data-sq], [data-square], .square").forEach((el) => (el.style.outline = ""));
       const origin = godFrom;
       godFrom = null;
-      s.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
+      activeSocket.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
       e.stopImmediatePropagation();
     }
   }, true);
