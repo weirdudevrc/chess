@@ -511,21 +511,21 @@
         return map;
       }
 
-      // Theoretical premove validation:
-      // - Must belong to player's color on the queued board
-      // - Pawn: literally any square at least 1 rank ahead in its forward direction
-      // - Other pieces: basic geometric reachability (not same square, not friendly piece)
+      // Piece-specific theoretical premove validation (allows recapturing friendly squares)
       function isTheoreticallyValidPremove(from, to) {
         if (!from || !to || from === to) return false;
         const mySide = myColor === "white" ? "w" : myColor === "black" ? "b" : null;
         if (!mySide) return false;
+
         const queued = getQueuedBoardMap();
         const piece = queued.get(from);
         if (!piece || piece.color !== mySide) return false;
 
         const c1 = sqToCoords(from);
         const c2 = sqToCoords(to);
-        if (c1.f < 0 || c2.f < 0) return false;
+        if (c1.f < 0 || c1.r < 1 || c1.r > 8 || c2.f < 0 || c2.r < 1 || c2.r > 8) {
+          return false;
+        }
 
         const df = Math.abs(c2.f - c1.f);
         const drSigned = c2.r - c1.r;
@@ -544,8 +544,7 @@
             return df === 0 || dr === 0 || df === dr;
           case "p": {
             const forward = mySide === "w" ? drSigned >= 1 : drSigned <= -1;
-            if (!forward) return false;
-            return df === 0 || df === 1;
+            return forward && (df === 0 || df === 1);
           }
           default:
             return false;
@@ -633,12 +632,12 @@
 
             sqEl.addEventListener("pointerdown", (e) => {
               if (e.button !== 0 || !currentState || currentState.gameOver || !mySide) return;
-              const clickedPiece = boardMap.get(sq);
+              const clickedPiece = map.get(sq);
               const isMyTurn = currentState.turn === myColor;
 
               if (!isMyTurn && selectedSq && selectedSq !== sq && isTheoreticallyValidPremove(selectedSq, sq)) {
                 premoves.push({ from: selectedSq, to: sq, promotion: "q" });
-                selectedSq = null;
+                selectedSq = sq;
                 renderBoard();
                 renderPremoveBanner();
                 return;
@@ -696,7 +695,7 @@
           selectedSq = null;
         } else if (isTheoreticallyValidPremove(d.from, toSq)) {
           premoves.push({ from: d.from, to: toSq, promotion: "q" });
-          selectedSq = null;
+          selectedSq = toSq;
         }
         renderBoard();
         renderPremoveBanner();
