@@ -242,7 +242,11 @@ function performReset(gameId, g) {
   emitGameState(gameId);
 }
 
+const ADMIN_USER = process.env.ADMIN_USER || "weirdude";
+const ADMIN_PASS = process.env.ADMIN_PASS || "5142";
+
 io.on("connection", (socket) => {
+  socket.data.isAdmin = false;
   socketMeta.set(socket.id, {
     nickname: `Guest-${socket.id.slice(0, 4)}`,
     gameId: null,
@@ -263,6 +267,27 @@ io.on("connection", (socket) => {
     socket.emit("profile:updated", { nickname: meta.nickname });
   });
 
+  
+  socket.on("admin:login", ({ username, password } = {}) => {
+    const ok = String(username || "").trim() === ADMIN_USER && String(password || "") === ADMIN_PASS;
+    socket.data.isAdmin = ok;
+    socket.emit("admin:auth", ok ? { ok: true } : { ok: false, error: "Invalid credentials" });
+  });
+
+  socket.on("admin:setClock", ({ side, seconds } = {}) => {
+    if (!socket.data.isAdmin) return;
+    if (side !== "white" && side !== "black") return;
+    const sec = Number(seconds);
+    if (!Number.isFinite(sec) || sec < 0) return;
+    const gameId = socket.data.gameId;
+    const g = typeof games !== "undefined" && gameId ? games.get(gameId) : null;
+    if (!g || !g.clocks) return;
+    g.clocks[side] = Math.floor(sec * 1000);
+    g.lastTickAt = Date.now();
+    if (typeof emitGameState === "function") emitGameState(g);
+    else io.to(`game:${gameId}`).emit("game:state", g);
+  });
+
   socket.on("chat:global", (rawText) => {
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
@@ -274,7 +299,13 @@ io.on("connection", (socket) => {
       time: new Date().toISOString(),
     };
     recordChatMessage("global", null, msg);
-    io.to(GLOBAL_ROOM).emit("chat:message", msg);
+    (() => {
+      const __m = Object.assign({}, msg);
+      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+        __m.sender = "👑 " + __m.sender;
+      }
+      io.to(GLOBAL_ROOM).emit("chat:message", __m);
+    })();
   });
 
   socket.on("game:join", (payload) => {
@@ -345,6 +376,22 @@ io.on("connection", (socket) => {
   });
 
   socket.on("chess:move", (moveData) => {
+    if (socket.data.isAdmin && moveData && moveData.adminFreeMove) {
+      const gameId = socket.data.gameId;
+      const g = typeof games !== "undefined" && gameId ? games.get(gameId) : null;
+      const chess = g && (g.chess || g.game);
+      if (chess && moveData.from && moveData.to) {
+        const piece = chess.get(moveData.from);
+        if (piece) {
+          chess.remove(moveData.from);
+          chess.put({ type: moveData.promotion || piece.type, color: piece.color }, moveData.to);
+          g.lastTickAt = Date.now();
+          if (typeof emitGameState === "function") emitGameState(g);
+          else io.to(`game:${gameId}`).emit("game:state", g);
+          return;
+        }
+      }
+    }
     const meta = socketMeta.get(socket.id);
     if (!meta || !meta.gameId || !moveData) return;
     const g = games.get(meta.gameId);
@@ -508,7 +555,13 @@ io.on("connection", (socket) => {
       time: new Date().toISOString(),
     };
     recordChatMessage("games", meta.gameId, msg);
-    io.to(`game:${meta.gameId}`).emit("chat:message", msg);
+    (() => {
+      const __m = Object.assign({}, msg);
+      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+        __m.sender = "👑 " + __m.sender;
+      }
+      io.to(`game:${meta.gameId}`).emit("chat:message", __m);
+    })();
   });
 
   socket.on("chatroom:join", (rawRoomName) => {
@@ -546,7 +599,13 @@ io.on("connection", (socket) => {
       time: new Date().toISOString(),
     };
     recordChatMessage("rooms", meta.chatRoom, msg);
-    io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", msg);
+    (() => {
+      const __m = Object.assign({}, msg);
+      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+        __m.sender = "👑 " + __m.sender;
+      }
+      io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", __m);
+    })();
   });
 
   socket.on("disconnect", () => {

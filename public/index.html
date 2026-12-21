@@ -314,6 +314,40 @@
       outline-offset: 1px;
     }
 
+  
+    #admin-corner {
+      position: fixed;
+      right: 0;
+      bottom: 0;
+      width: 48px;
+      height: 48px;
+      z-index: 9999;
+      background: transparent;
+      border: 0;
+      cursor: default;
+    }
+    #admin-modal {
+      display: none;
+      position: fixed;
+      right: 14px;
+      bottom: 56px;
+      z-index: 10000;
+      width: 230px;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--panel);
+      border: 1px solid var(--accent);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      flex-direction: column;
+      gap: 8px;
+    }
+    #admin-modal.open { display: flex; }
+    body.admin-authed #clock-white,
+    body.admin-authed #clock-black {
+      cursor: pointer;
+      text-decoration: underline dotted var(--accent);
+    }
+
   </style>
 </head>
 <body>
@@ -1427,5 +1461,125 @@
   localizeControlsAndChat();
 })();
 </script>
+
+  <button id="admin-corner" type="button" aria-label="Admin"></button>
+  <div id="admin-modal" role="dialog" aria-label="Admin Login">
+    <strong style="font-size:13px;">Admin Login</strong>
+    <input id="admin-user" type="text" placeholder="Username" autocomplete="username" />
+    <input id="admin-pass" type="password" placeholder="Password" autocomplete="current-password" />
+    <div style="display:flex; gap:6px;">
+      <button id="admin-submit" type="button" class="primary" style="flex:1;">Login</button>
+      <button id="admin-close" type="button">Close</button>
+    </div>
+    <div id="admin-status" style="font-size:12px; color:var(--muted);"></div>
+  </div>
+
+
+<script>
+(function () {
+  window.isAdminMode = false;
+  const corner = document.getElementById("admin-corner");
+  const modal = document.getElementById("admin-modal");
+  const userEl = document.getElementById("admin-user");
+  const passEl = document.getElementById("admin-pass");
+  const statusEl = document.getElementById("admin-status");
+
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+  corner?.addEventListener("click", () => {
+    modal?.classList.toggle("open");
+    if (modal?.classList.contains("open")) userEl?.focus();
+  });
+  document.getElementById("admin-close")?.addEventListener("click", () => modal?.classList.remove("open"));
+
+  function sendLogin() {
+    const s = getSocket();
+    if (!s) return;
+    s.emit("admin:login", {
+      username: userEl?.value || "",
+      password: passEl?.value || "",
+    });
+  }
+  document.getElementById("admin-submit")?.addEventListener("click", sendLogin);
+  passEl?.addEventListener("keydown", (e) => { if (e.key === "Enter") sendLogin(); });
+
+  function hookSocket() {
+    const s = getSocket();
+    if (!s || s.__adminHooked) return;
+    s.__adminHooked = true;
+    s.on("admin:auth", (res) => {
+      if (res && res.ok) {
+        window.isAdminMode = true;
+        document.body.classList.add("admin-authed");
+        if (statusEl) statusEl.textContent = "👑 Authenticated";
+        setTimeout(() => modal?.classList.remove("open"), 500);
+      } else if (statusEl) {
+        statusEl.textContent = (res && res.error) || "Invalid credentials";
+      }
+    });
+  }
+  setInterval(hookSocket, 400);
+  hookSocket();
+
+  function parseClockInput(raw) {
+    const t = String(raw || "").trim();
+    if (/^\d+:\d{1,2}$/.test(t)) {
+      const [m, s] = t.split(":").map(Number);
+      return m * 60 + s;
+    }
+    if (/^\d+(\.\d+)?$/.test(t)) return Number(t);
+    return NaN;
+  }
+
+  function bindClock(id, side) {
+    const el = document.getElementById(id);
+    el?.addEventListener("click", () => {
+      if (!window.isAdminMode) return;
+      const val = prompt(`Set ${side} time left (MM:SS or seconds):`, "05:00");
+      if (val === null) return;
+      const secs = parseClockInput(val);
+      if (!Number.isFinite(secs) || secs < 0) return;
+      getSocket()?.emit("admin:setClock", { side, seconds: secs });
+    });
+  }
+  bindClock("clock-white", "white");
+  bindClock("clock-black", "black");
+
+  // Free move (including opponent pieces) in capture phase
+  let fromSq = null;
+  function clearOutline() {
+    document.querySelectorAll("[data-sq], .square").forEach((el) => (el.style.outline = ""));
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (!window.isAdminMode) return;
+    const sqEl = e.target.closest?.("[data-sq], .square");
+    if (!sqEl) return;
+    const sq = sqEl.dataset?.sq || sqEl.getAttribute("data-square");
+    if (!sq) return;
+    const s = getSocket();
+    if (!s) return;
+
+    if (!fromSq) {
+      if (sqEl.querySelector("img, svg, .piece, [class*='piece']")) {
+        fromSq = sq;
+        clearOutline();
+        sqEl.style.outline = "2px solid gold";
+        e.stopImmediatePropagation();
+      }
+    } else if (fromSq === sq) {
+      clearOutline();
+      fromSq = null;
+      e.stopImmediatePropagation();
+    } else {
+      const origin = fromSq;
+      clearOutline();
+      fromSq = null;
+      s.emit("chess:move", { from: origin, to: sq, promotion: "q", adminFreeMove: true });
+      e.stopImmediatePropagation();
+    }
+  }, true);
+})();
+</script>
+
 </body>
 </html>
