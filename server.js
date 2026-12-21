@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const express = require("express");
 const http = require("http");
@@ -11,8 +12,68 @@ const io = new Server(server);
 const PORT = process.env.PORT || 3000;
 const GLOBAL_ROOM = "global";
 const ALLOWED_MINUTES = new Set([1, 3, 5, 10, 15, 30]);
+const HISTORY_LIMIT = 100;
+
+const DATA_DIR = path.join(__dirname, "data");
+const HISTORY_FILE = path.join(DATA_DIR, "chat-history.json");
 
 app.use(express.static(path.join(__dirname, "public")));
+
+function loadChatStore() {
+  try {
+    if (!fs.existsSync(HISTORY_FILE)) {
+      return { global: [], rooms: {}, games: {} };
+    }
+    const parsed = JSON.parse(fs.readFileSync(HISTORY_FILE, "utf8"));
+    return {
+      global: Array.isArray(parsed.global) ? parsed.global.slice(-HISTORY_LIMIT) : [],
+      rooms: parsed.rooms && typeof parsed.rooms === "object" ? parsed.rooms : {},
+      games: parsed.games && typeof parsed.games === "object" ? parsed.games : {},
+    };
+  } catch {
+    return { global: [], rooms: {}, games: {} };
+  }
+}
+
+const chatStore = loadChatStore();
+let saveTimer = null;
+
+function scheduleSaveChatStore() {
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => {
+    saveTimer = null;
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      fs.writeFileSync(HISTORY_FILE, JSON.stringify(chatStore, null, 2));
+    } catch (err) {
+      console.error("Failed to save chat history:", err.message);
+    }
+  }, 250);
+}
+
+function recordChatMessage(bucket, key, msg) {
+  let list;
+  if (bucket === "global") {
+    list = chatStore.global;
+  } else if (bucket === "rooms") {
+    if (!chatStore.rooms[key]) chatStore.rooms[key] = [];
+    list = chatStore.rooms[key];
+  } else {
+    if (!chatStore.games[key]) chatStore.games[key] = [];
+    list = chatStore.games[key];
+  }
+  list.push(msg);
+  if (list.length > HISTORY_LIMIT) {
+    list.splice(0, list.length - HISTORY_LIMIT);
+  }
+  scheduleSaveChatStore();
+}
+
+function getChatHistory(bucket, key) {
+  if (bucket === "global") return chatStore.global.slice(-HISTORY_LIMIT);
+  if (bucket === "rooms") return (chatStore.rooms[key] || []).slice(-HISTORY_LIMIT);
+  return (chatStore.games[key] || []).slice(-HISTORY_LIMIT);
+}
 
 const games = new Map();
 const socketMeta = new Map();
@@ -39,11 +100,24 @@ function pickHostColor(pref) {
   return Math.random() < 0.5 ? "white" : "black";
 }
 
-function computeBoardStatus(chess, timeoutWinner = null) {
+function seatColorForSocket(g, socketId) {
+  if (g.seats.white === socketId) return "white";
+  if (g.seats.black === socketId) return "black";
+  return null;
+}
+
+function computeBoardStatus(g) {
+  const chess = g.chess;
   const otherSide = chess.turn() === "w" ? "black" : "white";
 
-  if (timeoutWinner) {
-    return { statusType: "timeout", winner: timeoutWinner };
+  if (g.endReason === "resign") {
+    return { statusType: "resign", winner: g.winner };
+  }
+  if (g.endReason === "draw_agreed") {
+    return { statusType: "draw", winner: null };
+  }
+  if (g.endReason === "timeout") {
+    return { statusType: "timeout", winner: g.winner };
   }
   if (chess.isCheckmate()) {
     return { statusType: "checkmate", winner: otherSide };
@@ -62,6 +136,34 @@ function computeBoardStatus(chess, timeoutWinner = null) {
   return { statusType: "normal", winner: null };
 }
 
+function emitGameState(gameId) {
+  const g = games.get(gameId);
+  if (!g) return;
+  const turn = g.chess.turn() === "w" ? "white" : "black";
+  const status = computeBoardStatus(g);
+
+  io.to(`game:${gameId}`).emit("game:state", {
+    gameId,
+    fen: g.chess.fen(),
+    turn,
+    inCheck: g.chess.isCheck(),
+    statusType: status.statusType,
+    winner: status.winner,
+    timeControlMs: g.timeControlMs,
+    clocks: {
+      white: Math.max(0, Math.ceil(g.clocks.white / 1000)),
+      black: Math.max(0, Math.ceil(g.clocks.black / 1000)),
+    },
+    gameOver: Boolean(g.gameOver),
+    drawOfferFrom: g.drawOfferFrom,
+    resetRequestFrom: g.resetRequestFrom,
+    seats: {
+      white: Boolean(g.seats.white),
+      black: Boolean(g.seats.black),
+    },
+  });
+}
+
 function leaveCurrentGame(socket) {
   const meta = socketMeta.get(socket.id);
   if (!meta || !meta.gameId) return;
@@ -71,9 +173,13 @@ function leaveCurrentGame(socket) {
 
   const g = games.get(gameId);
   if (g) {
+    const leftColor = seatColorForSocket(g, socket.id);
     if (g.seats.white === socket.id) g.seats.white = null;
     if (g.seats.black === socket.id) g.seats.black = null;
     g.spectators.delete(socket.id);
+
+    if (g.drawOfferFrom === leftColor) g.drawOfferFrom = null;
+    if (g.resetRequestFrom === leftColor) g.resetRequestFrom = null;
 
     io.to(gameChannel).emit("chat:system", {
       channel: "opponent",
@@ -91,32 +197,6 @@ function leaveCurrentGame(socket) {
   meta.gameId = null;
 }
 
-function emitGameState(gameId) {
-  const g = games.get(gameId);
-  if (!g) return;
-  const turn = g.chess.turn() === "w" ? "white" : "black";
-  const status = computeBoardStatus(g.chess, g.timeoutWinner);
-
-  io.to(`game:${gameId}`).emit("game:state", {
-    gameId,
-    fen: g.chess.fen(),
-    turn,
-    inCheck: g.chess.isCheck(),
-    statusType: status.statusType,
-    winner: status.winner,
-    timeControlMs: g.timeControlMs,
-    clocks: {
-      white: Math.max(0, Math.ceil(g.clocks.white / 1000)),
-      black: Math.max(0, Math.ceil(g.clocks.black / 1000)),
-    },
-    gameOver: Boolean(g.gameOver),
-    seats: {
-      white: Boolean(g.seats.white),
-      black: Boolean(g.seats.black),
-    },
-  });
-}
-
 function startClockLoop(gameId) {
   const g = games.get(gameId);
   if (!g || g.timeControlMs === null || g.tickTimer) return;
@@ -130,9 +210,11 @@ function startClockLoop(gameId) {
       g.clocks[active] -= elapsed;
       if (g.clocks[active] <= 0) {
         g.clocks[active] = 0;
-        const winner = active === "white" ? "black" : "white";
-        g.timeoutWinner = winner;
+        g.winner = active === "white" ? "black" : "white";
+        g.endReason = "timeout";
         g.gameOver = true;
+        g.drawOfferFrom = null;
+        g.resetRequestFrom = null;
         clearInterval(g.tickTimer);
         g.tickTimer = null;
       }
@@ -140,6 +222,24 @@ function startClockLoop(gameId) {
     g.lastTickAt = now;
     emitGameState(gameId);
   }, 1000);
+}
+
+function performReset(gameId, g) {
+  if (g.tickTimer) {
+    clearInterval(g.tickTimer);
+    g.tickTimer = null;
+  }
+  g.chess.reset();
+  g.gameOver = false;
+  g.endReason = null;
+  g.winner = null;
+  g.drawOfferFrom = null;
+  g.resetRequestFrom = null;
+  const initialMs = g.timeControlMs ?? 0;
+  g.clocks = { white: initialMs, black: initialMs };
+  g.lastTickAt = g.seats.white && g.seats.black ? Date.now() : null;
+  if (g.seats.white && g.seats.black) startClockLoop(gameId);
+  emitGameState(gameId);
 }
 
 io.on("connection", (socket) => {
@@ -150,7 +250,11 @@ io.on("connection", (socket) => {
   });
 
   socket.join(GLOBAL_ROOM);
-  socket.emit("chat:history", { channel: "global", code: "connected_global" });
+  socket.emit("chat:history", {
+    channel: "global",
+    code: "connected_global",
+    messages: getChatHistory("global", null),
+  });
 
   socket.on("profile:set", (rawName) => {
     const meta = socketMeta.get(socket.id);
@@ -163,12 +267,14 @@ io.on("connection", (socket) => {
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
     const meta = socketMeta.get(socket.id);
-    io.to(GLOBAL_ROOM).emit("chat:message", {
+    const msg = {
       channel: "global",
       sender: meta ? meta.nickname : "Guest",
       text,
       time: new Date().toISOString(),
-    });
+    };
+    recordChatMessage("global", null, msg);
+    io.to(GLOBAL_ROOM).emit("chat:message", msg);
   });
 
   socket.on("game:join", (payload) => {
@@ -197,7 +303,10 @@ io.on("connection", (socket) => {
         clocks: { white: initialMs, black: initialMs },
         lastTickAt: null,
         gameOver: false,
-        timeoutWinner: null,
+        endReason: null,
+        winner: null,
+        drawOfferFrom: null,
+        resetRequestFrom: null,
         seats: { white: null, black: null },
         spectators: new Set(),
         tickTimer: null,
@@ -220,6 +329,11 @@ io.on("connection", (socket) => {
     }
 
     socket.emit("game:joined", { gameId, color: assignedColor, timeControlMs: g.timeControlMs });
+    socket.emit("chat:history", {
+      channel: "opponent",
+      gameId,
+      messages: getChatHistory("games", gameId),
+    });
     io.to(`game:${gameId}`).emit("chat:system", {
       channel: "opponent",
       code: "joined_match",
@@ -255,6 +369,9 @@ io.on("connection", (socket) => {
     }
     if (!result) { socket.emit("game:errorCode", "illegal_move"); return; }
 
+    g.drawOfferFrom = null;
+    g.resetRequestFrom = null;
+
     if (g.chess.isGameOver()) {
       if (g.tickTimer) { clearInterval(g.tickTimer); g.tickTimer = null; }
       g.gameOver = true;
@@ -263,21 +380,120 @@ io.on("connection", (socket) => {
     emitGameState(meta.gameId);
   });
 
-  socket.on("chess:reset", () => {
+  socket.on("game:resign", () => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.gameId) return;
+    const g = games.get(meta.gameId);
+    if (!g || g.gameOver) return;
+    const color = seatColorForSocket(g, socket.id);
+    if (!color) return;
+
+    g.gameOver = true;
+    g.endReason = "resign";
+    g.winner = color === "white" ? "black" : "white";
+    g.drawOfferFrom = null;
+    g.resetRequestFrom = null;
+    if (g.tickTimer) { clearInterval(g.tickTimer); g.tickTimer = null; }
+
+    io.to(`game:${meta.gameId}`).emit("chat:system", {
+      channel: "opponent",
+      code: "resigned",
+      nickname: meta.nickname,
+      color,
+    });
+    emitGameState(meta.gameId);
+  });
+
+  socket.on("draw:offer", () => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.gameId) return;
+    const g = games.get(meta.gameId);
+    if (!g || g.gameOver) return;
+    const color = seatColorForSocket(g, socket.id);
+    if (!color) return;
+
+    const opponentSocketId = color === "white" ? g.seats.black : g.seats.white;
+    if (!opponentSocketId) return;
+
+    g.drawOfferFrom = color;
+    io.to(opponentSocketId).emit("draw:offered", { from: color, nickname: meta.nickname });
+    emitGameState(meta.gameId);
+  });
+
+  socket.on("draw:respond", (accept) => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.gameId) return;
+    const g = games.get(meta.gameId);
+    if (!g || g.gameOver || !g.drawOfferFrom) return;
+    const color = seatColorForSocket(g, socket.id);
+    if (!color || color === g.drawOfferFrom) return;
+
+    if (accept) {
+      g.gameOver = true;
+      g.endReason = "draw_agreed";
+      g.winner = null;
+      g.drawOfferFrom = null;
+      g.resetRequestFrom = null;
+      if (g.tickTimer) { clearInterval(g.tickTimer); g.tickTimer = null; }
+      io.to(`game:${meta.gameId}`).emit("chat:system", {
+        channel: "opponent",
+        code: "draw_accepted",
+        nickname: meta.nickname,
+      });
+    } else {
+      g.drawOfferFrom = null;
+      io.to(`game:${meta.gameId}`).emit("chat:system", {
+        channel: "opponent",
+        code: "draw_declined",
+        nickname: meta.nickname,
+      });
+    }
+    emitGameState(meta.gameId);
+  });
+
+  socket.on("reset:request", () => {
     const meta = socketMeta.get(socket.id);
     if (!meta || !meta.gameId) return;
     const g = games.get(meta.gameId);
     if (!g) return;
+    const color = seatColorForSocket(g, socket.id);
+    if (!color) return;
 
-    if (g.tickTimer) { clearInterval(g.tickTimer); g.tickTimer = null; }
-    g.chess.reset();
-    g.gameOver = false;
-    g.timeoutWinner = null;
-    const initialMs = g.timeControlMs ?? 0;
-    g.clocks = { white: initialMs, black: initialMs };
-    g.lastTickAt = g.seats.white && g.seats.black ? Date.now() : null;
-    if (g.seats.white && g.seats.black) startClockLoop(meta.gameId);
+    const opponentSocketId = color === "white" ? g.seats.black : g.seats.white;
+    if (!opponentSocketId) {
+      performReset(meta.gameId, g);
+      return;
+    }
+
+    g.resetRequestFrom = color;
+    io.to(opponentSocketId).emit("reset:requested", { from: color, nickname: meta.nickname });
     emitGameState(meta.gameId);
+  });
+
+  socket.on("reset:respond", (accept) => {
+    const meta = socketMeta.get(socket.id);
+    if (!meta || !meta.gameId) return;
+    const g = games.get(meta.gameId);
+    if (!g || !g.resetRequestFrom) return;
+    const color = seatColorForSocket(g, socket.id);
+    if (!color || color === g.resetRequestFrom) return;
+
+    if (accept) {
+      performReset(meta.gameId, g);
+      io.to(`game:${meta.gameId}`).emit("chat:system", {
+        channel: "opponent",
+        code: "reset_accepted",
+        nickname: meta.nickname,
+      });
+    } else {
+      g.resetRequestFrom = null;
+      io.to(`game:${meta.gameId}`).emit("chat:system", {
+        channel: "opponent",
+        code: "reset_declined",
+        nickname: meta.nickname,
+      });
+      emitGameState(meta.gameId);
+    }
   });
 
   socket.on("chat:opponent", (rawText) => {
@@ -285,9 +501,14 @@ io.on("connection", (socket) => {
     if (!meta || !meta.gameId) return;
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
-    io.to(`game:${meta.gameId}`).emit("chat:message", {
-      channel: "opponent", sender: meta.nickname, text, time: new Date().toISOString(),
-    });
+    const msg = {
+      channel: "opponent",
+      sender: meta.nickname,
+      text,
+      time: new Date().toISOString(),
+    };
+    recordChatMessage("games", meta.gameId, msg);
+    io.to(`game:${meta.gameId}`).emit("chat:message", msg);
   });
 
   socket.on("chatroom:join", (rawRoomName) => {
@@ -305,6 +526,11 @@ io.on("connection", (socket) => {
     socket.join(ch);
     meta.chatRoom = roomName;
     socket.emit("chatroom:joined", { roomName });
+    socket.emit("chat:history", {
+      channel: "room",
+      roomName,
+      messages: getChatHistory("rooms", roomName),
+    });
     io.to(ch).emit("chat:system", { channel: "room", code: "joined_room", nickname: meta.nickname, roomName });
   });
 
@@ -313,9 +539,14 @@ io.on("connection", (socket) => {
     if (!meta || !meta.chatRoom) return;
     const text = typeof rawText === "string" ? rawText.trim().slice(0, 400) : "";
     if (!text) return;
-    io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", {
-      channel: "room", sender: meta.nickname, text, time: new Date().toISOString(),
-    });
+    const msg = {
+      channel: "room",
+      sender: meta.nickname,
+      text,
+      time: new Date().toISOString(),
+    };
+    recordChatMessage("rooms", meta.chatRoom, msg);
+    io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", msg);
   });
 
   socket.on("disconnect", () => {
