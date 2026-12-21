@@ -280,7 +280,7 @@
     <div class="panel chat-box">
       <div>
         <strong id="lbl-match-chat">Match Chat</strong>
-        <div id="opponent-log" class="chat-log"></div>
+        <div id="opponent-log" class="chat-log" translate="no"></div>
         <div class="chat-row">
           <input id="opponent-input" placeholder="Message opponent..." />
           <button id="opponent-send" type="button">Send</button>
@@ -398,6 +398,16 @@
           send: "Send",
           trigTitle: "Triangle / Trig Solver (deg)",
           trigHint: "Enter any 3 valid values (at least one side).",
+          turnToMove: (side) => `${side} to move`,
+          inCheck: (side) => `${side} in check`,
+          checkmate: (winner) => `Checkmate — ${winner} wins`,
+          resignWin: (winner) => `Resign — ${winner} wins`,
+          timeoutWin: (winner) => `Timeout — ${winner} wins`,
+          draw: "Draw",
+          white: "White",
+          black: "Black",
+          clockWhite: (t) => `White: ${t}`,
+          clockBlack: (t) => `Black: ${t}`,
         },
         fr: {
           connected_global: "Connecté au chat global",
@@ -428,6 +438,16 @@
           send: "Envoyer",
           trigTitle: "Solveur trigonométrique / triangle (deg)",
           trigHint: "Entrez 3 valeurs valides (au moins un côté).",
+          turnToMove: (side) => `Trait aux ${side}`,
+          inCheck: (side) => `Échec — ${side}`,
+          checkmate: (winner) => `Échec et mat — ${winner} gagne`,
+          resignWin: (winner) => `Abandon — ${winner} gagne`,
+          timeoutWin: (winner) => `Temps écoulé — ${winner} gagne`,
+          draw: "Nulle",
+          white: "Blancs",
+          black: "Noirs",
+          clockWhite: (t) => `Blancs : ${t}`,
+          clockBlack: (t) => `Noirs : ${t}`,
         },
       };
       const t = (k) => strings[lang][k];
@@ -516,7 +536,8 @@
         if (!el) return;
         const d = document.createElement("div");
         d.className = "chat-msg";
-        d.textContent = `${sender}: ${text}`;
+        d.setAttribute("translate", "no");
+        d.textContent = String(sender ?? "") + ": " + String(text ?? "");
         el.appendChild(d);
         el.scrollTop = el.scrollHeight;
       }
@@ -863,15 +884,18 @@
         currentState = st;
 
         const clocks = st.clocks || { white: 0, black: 0 };
-        document.getElementById("clock-white").textContent = `White: ${fmtClock(clocks.white)}`;
-        document.getElementById("clock-black").textContent = `Black: ${fmtClock(clocks.black)}`;
+        const sideName = (c) => c === "white" ? t("white") : c === "black" ? t("black") : (c || "");
+        document.getElementById("clock-white").textContent = t("clockWhite")(fmtClock(clocks.white));
+        document.getElementById("clock-black").textContent = t("clockBlack")(fmtClock(clocks.black));
 
-        let statusText = `${st.turn} to move`;
-        if (st.statusType === "check") statusText = `${st.turn} in check`;
-        else if (st.statusType === "checkmate") statusText = `Checkmate — ${st.winner} wins`;
-        else if (st.statusType === "resign") statusText = `Resign — ${st.winner} wins`;
-        else if (st.statusType === "timeout") statusText = `Timeout — ${st.winner} wins`;
-        else if (st.statusType === "draw") statusText = "Draw";
+        const turnLabel = sideName(st.turn);
+        const winnerLabel = sideName(st.winner);
+        let statusText = t("turnToMove")(turnLabel);
+        if (st.statusType === "check") statusText = t("inCheck")(turnLabel);
+        else if (st.statusType === "checkmate") statusText = t("checkmate")(winnerLabel);
+        else if (st.statusType === "resign") statusText = t("resignWin")(winnerLabel);
+        else if (st.statusType === "timeout") statusText = t("timeoutWin")(winnerLabel);
+        else if (st.statusType === "draw") statusText = t("draw");
         document.getElementById("game-status").textContent = statusText;
 
         renderPrompts(st);
