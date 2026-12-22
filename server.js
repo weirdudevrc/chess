@@ -424,7 +424,7 @@ io.on("connection", (socket) => {
       channel: "global",
       sender: meta ? meta.nickname : "Guest",
       text,
-      time: new Date().toISOString(),,
+      time: new Date().toISOString(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("global", null, msg);
@@ -745,7 +745,7 @@ function setFenTurn(chess, turnColor) {
       channel: "opponent",
       sender: meta.nickname,
       text,
-      time: new Date().toISOString(),,
+      time: new Date().toISOString(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("games", meta.gameId, msg);
@@ -791,7 +791,7 @@ function setFenTurn(chess, turnColor) {
       channel: "room",
       sender: meta.nickname,
       text,
-      time: new Date().toISOString(),,
+      time: new Date().toISOString(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("rooms", meta.chatRoom, msg);
