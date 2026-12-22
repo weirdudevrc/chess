@@ -399,7 +399,7 @@ io.on("connection", (socket) => {
           const ranks = parts[0].split("/");
           const fileIdx = sq.charCodeAt(0) - 97;
           const rankIdx = 8 - Number(sq[1]);
-          const expanded = ranks[rankIdx].replace(/d/g, (d) => ".".repeat(Number(d))).split("");
+          const expanded = ranks[rankIdx].replace(/\d/g, (d) => ".".repeat(Number(d))).split("");
           expanded[fileIdx] = c === "w" ? t.toUpperCase() : t.toLowerCase();
           ranks[rankIdx] = expanded.join("").replace(/.+/g, (dots) => String(dots.length));
           parts[0] = ranks.join("/");
@@ -618,15 +618,20 @@ function setFenTurn(chess, turnColor) {
         if (piece) {
           const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : chess.turn();
           const isPromoRank = piece.type === "p" && (to[1] === "8" || to[1] === "1");
-          const nextType = isPromoRank && moveData.promotion ? moveData.promotion : piece.type;
+          const nextType = isPromoRank ? (moveData.promotion || "q") : piece.type;
 
+          const prevFen = chess.fen();
           chess.remove(from);
           chess.put({ type: nextType, color: piece.color }, to);
 
           const parts = chess.fen().split(" ");
           parts[1] = g._godActive ? myColor : (g._godSnapshot?.turn || chess.turn());
           if (parts.length >= 4) parts[3] = "-";
-          chess.load(parts.join(" "));
+          try {
+            chess.load(parts.join(" "));
+          } catch {
+            try { chess.load(prevFen); } catch {}
+          }
 
           g.fen = chess.fen();
           g.lastTickAt = Date.now();
