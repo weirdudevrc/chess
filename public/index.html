@@ -1995,12 +1995,14 @@
 
 
 
+
 <script>
 (function () {
   const TOKEN_KEY = "chess_admin_token_v2";
   const CROWN_KEY = "chess_admin_crown_enabled";
   const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
-  const recentMeta = []; // [{ sender, text, ts, isAdmin, channel }]
+  const recentMeta = [];
+  let isAuthed = false;
 
   function getCrownPref() {
     const v = localStorage.getItem(CROWN_KEY);
@@ -2014,42 +2016,77 @@
     return new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  function ensureCrownToggleButton() {
-    if (!document.body.classList.contains("admin-authed")) return;
-    if (document.getElementById("admin-crown-toggle")) return;
-
-    const anchor =
-      document.getElementById("god-mode-toggle") ||
-      document.querySelector("[data-admin-controls]") ||
-      document.body;
-
-    const btn = document.createElement("button");
-    btn.id = "admin-crown-toggle";
-    btn.type = "button";
-    btn.style.cssText = "margin-left:6px;padding:4px 8px;font-size:12px;cursor:pointer;";
-
-    const syncLabel = () => {
-      const enabled = getCrownPref();
-      btn.textContent = enabled ? "Crown: ON" : "Crown: OFF";
-      btn.setAttribute("aria-pressed", String(enabled));
-    };
-
-    btn.addEventListener("click", () => {
-      const next = !getCrownPref();
-      localStorage.setItem(CROWN_KEY, String(next));
-      syncLabel();
-      const s = getSocket();
-      if (s) s.emit("admin:setCrown", { enabled: next });
+  function findAdminLoginAnchor() {
+    const candidates = Array.from(document.querySelectorAll("button, [role='button'], input[type='submit']"));
+    const loginBtn = candidates.find((el) => {
+      if (el.id === "admin-logout-btn" || el.id === "admin-crown-toggle") return false;
+      const t = (el.textContent || el.value || "").trim().toLowerCase();
+      const inAdmin = el.closest?.("#admin-modal, [id*='admin'], [class*='admin']");
+      return Boolean(inAdmin && (t === "login" || t === "log in" || t.includes("admin")));
     });
+    if (loginBtn) return loginBtn;
+    return document.querySelector("#admin-modal form, [id*='admin-modal'] .actions, [id*='admin'] form") || null;
+  }
 
-    syncLabel();
-    if (anchor === document.body) {
-      btn.style.position = "fixed";
-      btn.style.bottom = "12px";
-      btn.style.right = "12px";
-      btn.style.zIndex = "9999";
+  function syncAdminControls() {
+    const authed = isAuthed || document.body.classList.contains("admin-authed");
+
+    // 1. Logout button at the same spot as Login
+    const anchor = findAdminLoginAnchor();
+    let logoutBtn = document.getElementById("admin-logout-btn");
+    if (anchor && !logoutBtn) {
+      logoutBtn = document.createElement("button");
+      logoutBtn.id = "admin-logout-btn";
+      logoutBtn.type = "button";
+      logoutBtn.textContent = "Logout";
+      logoutBtn.style.cssText = "margin-left:6px;padding:4px 10px;font-size:12px;cursor:pointer;";
+      logoutBtn.addEventListener("click", () => {
+        const s = getSocket();
+        const tok = localStorage.getItem(TOKEN_KEY);
+        if (s) s.emit("admin:logout", { token: tok });
+        isAuthed = false;
+        localStorage.removeItem(TOKEN_KEY);
+        document.body.classList.remove("admin-authed");
+        const godBtn = document.getElementById("god-mode-toggle");
+        if (godBtn) godBtn.style.display = "none";
+        syncAdminControls();
+      });
+      anchor.insertAdjacentElement("afterend", logoutBtn);
     }
-    anchor.insertAdjacentElement("afterend", btn);
+    if (logoutBtn) {
+      logoutBtn.style.display = authed ? "inline-flex" : "none";
+    }
+
+    // 2. Crown toggle button (always visible when authed, with fixed fallback if no toolbar anchor)
+    let crownBtn = document.getElementById("admin-crown-toggle");
+    if (authed && !crownBtn) {
+      crownBtn = document.createElement("button");
+      crownBtn.id = "admin-crown-toggle";
+      crownBtn.type = "button";
+      crownBtn.addEventListener("click", () => {
+        const next = !getCrownPref();
+        localStorage.setItem(CROWN_KEY, String(next));
+        syncAdminControls();
+        const s = getSocket();
+        if (s) s.emit("admin:setCrown", { enabled: next });
+      });
+
+      const godBtn = document.getElementById("god-mode-toggle");
+      if (godBtn && godBtn.parentElement) {
+        crownBtn.style.cssText = "margin-left:6px;padding:4px 8px;font-size:12px;cursor:pointer;";
+        godBtn.insertAdjacentElement("afterend", crownBtn);
+      } else {
+        crownBtn.style.cssText =
+          "position:fixed;bottom:14px;right:14px;z-index:99999;padding:6px 10px;font-size:12px;border-radius:6px;cursor:pointer;";
+        document.body.appendChild(crownBtn);
+      }
+    }
+    if (crownBtn) {
+      crownBtn.style.display = authed ? "inline-flex" : "none";
+      const enabled = getCrownPref();
+      crownBtn.textContent = enabled ? "Crown: ON" : "Crown: OFF";
+      crownBtn.setAttribute("aria-pressed", String(enabled));
+    }
   }
 
   function decorateRow(row, meta) {
@@ -2058,10 +2095,8 @@
     const tsLabel = tsText ? "[" + tsText + "] " : "";
     const isAdmin = Boolean(meta.isAdmin);
 
-    // Remove stale badges before re-ordering
     row.querySelectorAll(".msg-crown, .msg-ts").forEach((el) => el.remove());
 
-    // Strip inline 👑 from text nodes so crown sits cleanly left of timestamp
     const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
     const textNodes = [];
     let cur;
@@ -2089,12 +2124,6 @@
     }
   }
 
-  function findChatRows(container) {
-    if (!container) return [];
-    const direct = Array.from(container.children).filter((el) => el instanceof HTMLElement);
-    return direct;
-  }
-
   function matchAndDecorate(messages, isHistory) {
     if (!Array.isArray(messages) || !messages.length) return;
     const containers = Array.from(
@@ -2102,7 +2131,7 @@
     ).filter((el) => el.children && el.children.length > 0);
 
     for (const container of containers) {
-      const rows = findChatRows(container);
+      const rows = Array.from(container.children).filter((el) => el instanceof HTMLElement);
       if (!rows.length) continue;
       if (isHistory) {
         const start = Math.max(0, rows.length - messages.length);
@@ -2124,7 +2153,6 @@
     if (recentMeta.length > 300) recentMeta.shift();
   }
 
-  // Fallback observer for async renders (e.g., React/framework or delayed DOM append)
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
       for (const node of m.addedNodes) {
@@ -2140,18 +2168,14 @@
     }
   });
 
-  if (document.body) {
-    observer.observe(document.body, { childList: true, subtree: true });
-  } else {
-    document.addEventListener("DOMContentLoaded", () => {
-      observer.observe(document.body, { childList: true, subtree: true });
-    });
-  }
+  const startObs = () => observer.observe(document.body, { childList: true, subtree: true });
+  if (document.body) startObs();
+  else document.addEventListener("DOMContentLoaded", startObs);
 
   function wire() {
     const s = getSocket();
-    if (!s || s.__v3Wired) return;
-    s.__v3Wired = true;
+    if (!s || s.__v4Wired) return;
+    s.__v4Wired = true;
 
     const sendCrownPref = () => s.emit("admin:setCrown", { enabled: getCrownPref() });
     const tryResume = () => {
@@ -2164,25 +2188,25 @@
 
     s.on("admin:auth", (res) => {
       if (res && res.ok) {
+        isAuthed = true;
         if (res.adminToken) localStorage.setItem(TOKEN_KEY, res.adminToken);
         document.body.classList.add("admin-authed");
-        const btn = document.getElementById("god-mode-toggle");
-        if (btn) btn.style.display = "inline-flex";
-        ensureCrownToggleButton();
+        const godBtn = document.getElementById("god-mode-toggle");
+        if (godBtn) godBtn.style.display = "inline-flex";
+        syncAdminControls();
         sendCrownPref();
       } else if (res && res.ok === false) {
+        isAuthed = false;
         localStorage.removeItem(TOKEN_KEY);
+        document.body.classList.remove("admin-authed");
+        syncAdminControls();
       }
     });
 
     s.on("admin:crownState", (st) => {
       if (st && typeof st.enabled === "boolean") {
         localStorage.setItem(CROWN_KEY, String(st.enabled));
-        const btn = document.getElementById("admin-crown-toggle");
-        if (btn) {
-          btn.textContent = st.enabled ? "Crown: ON" : "Crown: OFF";
-          btn.setAttribute("aria-pressed", String(st.enabled));
-        }
+        syncAdminControls();
       }
     });
 
@@ -2203,7 +2227,7 @@
 
   setInterval(() => {
     wire();
-    ensureCrownToggleButton();
+    syncAdminControls();
   }, 300);
   wire();
 })();

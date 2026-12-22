@@ -365,6 +365,16 @@ io.on("connection", (socket) => {
     socket.emit("admin:crownState", { enabled: socket.data.showCrown });
   });
 
+  socket.on("admin:logout", ({ token } = {}) => {
+    if (token && typeof adminSessions !== "undefined") {
+      adminSessions.delete(token);
+      if (typeof saveAdminSessions === "function") saveAdminSessions();
+    }
+    socket.data.isAdmin = false;
+    socket.data.showCrown = false;
+    socket.emit("admin:auth", { ok: false, loggedOut: true });
+  });
+
 
     socket.on("admin:placePiece", ({ square, color, type } = {}) => {
     if (!socket.data.isAdmin) return;
