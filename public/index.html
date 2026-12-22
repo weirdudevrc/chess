@@ -2005,6 +2005,41 @@
     return new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
+  function placeCrownBeforeTs(row, tsText, isAdmin) {
+    if (!row) return;
+    let crownEl = row.querySelector(".msg-crown");
+    const hasCrownInText = /👑/.test(row.textContent || "");
+    if ((isAdmin || hasCrownInText) && !crownEl) {
+      crownEl = document.createElement("span");
+      crownEl.className = "msg-crown";
+      crownEl.textContent = "👑 ";
+      crownEl.style.cssText = "margin-right:3px;";
+      // Strip any inline 👑 from direct text nodes so it doesn't duplicate
+      for (const n of Array.from(row.childNodes)) {
+        if (n.nodeType === Node.TEXT_NODE && n.nodeValue.includes("👑")) {
+          n.nodeValue = n.nodeValue.replace(/👑\s*/g, "");
+        }
+      }
+    }
+
+    let tsEl = row.querySelector(".msg-ts");
+    if (!tsEl && tsText) {
+      tsEl = document.createElement("span");
+      tsEl.className = "msg-ts";
+      tsEl.textContent = tsText;
+      tsEl.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
+    }
+
+    if (crownEl) row.prepend(crownEl);
+    if (tsEl) {
+      if (crownEl && crownEl.nextSibling) {
+        row.insertBefore(tsEl, crownEl.nextSibling);
+      } else {
+        row.prepend(tsEl);
+      }
+    }
+  }
+
   function applyTimestampsToContainer(container, messages) {
     if (!container || !Array.isArray(messages)) return;
     const rows = Array.from(container.children);
@@ -2012,13 +2047,9 @@
     for (let i = 0; i < messages.length; i++) {
       const row = rows[offset + i];
       const msg = messages[i];
-      if (!row || !msg || !msg.ts) continue;
-      if (row.querySelector(".msg-ts")) continue;
-      const span = document.createElement("span");
-      span.className = "msg-ts";
-      span.textContent = "[" + fmtTs(msg.ts) + "] ";
-      span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
-      row.prepend(span);
+      if (!row || !msg) continue;
+      const tsText = msg.ts ? "[" + fmtTs(msg.ts) + "] " : "";
+      placeCrownBeforeTs(row, tsText, Boolean(msg.isAdmin));
     }
   }
 
@@ -2062,7 +2093,7 @@
         span.className = "msg-ts";
         span.textContent = "[" + fmtTs(msg.ts) + "] ";
         span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
-        el.lastElementChild.prepend(span);
+        placeCrownBeforeTs(el.lastElementChild, "[" + fmtTs(msg.ts) + "] ", Boolean(msg.isAdmin));
       }, 20);
     });
   }

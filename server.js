@@ -69,6 +69,16 @@ function recordChatMessage(bucket, key, msg) {
   scheduleSaveChatStore();
 }
 
+function hydrateHistoryCrowns(messages) {
+  if (!Array.isArray(messages)) return [];
+  return messages.map((m) => {
+    const copy = Object.assign({}, m);
+    const cleanSender = stripCrownEmoji(copy.sender);
+    copy.sender = copy.isAdmin && cleanSender ? "👑 " + cleanSender : cleanSender;
+    return copy;
+  });
+}
+
 function getChatHistory(bucket, key) {
   if (bucket === "global") return chatStore.global.slice(-HISTORY_LIMIT);
   if (bucket === "rooms") return (chatStore.rooms[key] || []).slice(-HISTORY_LIMIT);
@@ -312,7 +322,7 @@ io.on("connection", (socket) => {
   socket.emit("chat:history", {
     channel: "global",
     code: "connected_global",
-    messages: getChatHistory("global", null),
+    messages: hydrateHistoryCrowns(getChatHistory("global", null)),
   });
 
   socket.on("profile:set", (rawName) => {
@@ -414,7 +424,8 @@ io.on("connection", (socket) => {
       channel: "global",
       sender: meta ? meta.nickname : "Guest",
       text,
-      time: new Date().toISOString(),
+      time: new Date().toISOString(),,
+      isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("global", null, msg);
     (() => {
@@ -483,7 +494,7 @@ io.on("connection", (socket) => {
     socket.emit("chat:history", {
       channel: "opponent",
       gameId,
-      messages: getChatHistory("games", gameId),
+      messages: hydrateHistoryCrowns(getChatHistory("games", gameId)),
     });
     io.to(`game:${gameId}`).emit("chat:system", {
       channel: "opponent",
@@ -734,7 +745,8 @@ function setFenTurn(chess, turnColor) {
       channel: "opponent",
       sender: meta.nickname,
       text,
-      time: new Date().toISOString(),
+      time: new Date().toISOString(),,
+      isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("games", meta.gameId, msg);
     (() => {
@@ -765,7 +777,7 @@ function setFenTurn(chess, turnColor) {
     socket.emit("chat:history", {
       channel: "room",
       roomName,
-      messages: getChatHistory("rooms", roomName),
+      messages: hydrateHistoryCrowns(getChatHistory("rooms", roomName)),
     });
     io.to(ch).emit("chat:system", { channel: "room", code: "joined_room", nickname: meta.nickname, roomName });
   });
@@ -779,7 +791,8 @@ function setFenTurn(chess, turnColor) {
       channel: "room",
       sender: meta.nickname,
       text,
-      time: new Date().toISOString(),
+      time: new Date().toISOString(),,
+      isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("rooms", meta.chatRoom, msg);
     (() => {
