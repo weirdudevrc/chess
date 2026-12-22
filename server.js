@@ -73,6 +73,8 @@ function hydrateHistoryCrowns(messages) {
   if (!Array.isArray(messages)) return [];
   return messages.map((m) => {
     const copy = Object.assign({}, m);
+    const parsedTs = typeof copy.ts === "number" ? copy.ts : Date.parse(copy.time);
+    if (Number.isFinite(parsedTs) && parsedTs > 0) copy.ts = parsedTs;
     const cleanSender = stripCrownEmoji(copy.sender);
     copy.sender = copy.isAdmin && cleanSender ? "👑 " + cleanSender : cleanSender;
     return copy;
@@ -425,6 +427,7 @@ io.on("connection", (socket) => {
       sender: meta ? meta.nickname : "Guest",
       text,
       time: new Date().toISOString(),
+      ts: Date.now(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("global", null, msg);
@@ -746,6 +749,7 @@ function setFenTurn(chess, turnColor) {
       sender: meta.nickname,
       text,
       time: new Date().toISOString(),
+      ts: Date.now(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("games", meta.gameId, msg);
@@ -792,6 +796,7 @@ function setFenTurn(chess, turnColor) {
       sender: meta.nickname,
       text,
       time: new Date().toISOString(),
+      ts: Date.now(),
       isAdmin: Boolean(socket.data.isAdmin)
     };
     recordChatMessage("rooms", meta.chatRoom, msg);

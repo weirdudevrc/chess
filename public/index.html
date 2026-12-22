@@ -1999,8 +1999,8 @@
   const KEY = "chess_admin_token_v2";
   const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
 
-  function fmtTs(ts) {
-    const n = Number(ts);
+  function fmtTs(raw) {
+    const n = typeof raw === "number" ? raw : Date.parse(raw);
     if (!Number.isFinite(n) || n <= 0) return "";
     return new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
@@ -2048,7 +2048,7 @@
       const row = rows[offset + i];
       const msg = messages[i];
       if (!row || !msg) continue;
-      const tsText = msg.ts ? "[" + fmtTs(msg.ts) + "] " : "";
+      const rawTs = msg.ts ?? msg.time; const formatted = fmtTs(rawTs); const tsText = formatted ? "[" + formatted + "] " : "";
       placeCrownBeforeTs(row, tsText, Boolean(msg.isAdmin));
     }
   }
@@ -2093,7 +2093,7 @@
         span.className = "msg-ts";
         span.textContent = "[" + fmtTs(msg.ts) + "] ";
         span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
-        placeCrownBeforeTs(el.lastElementChild, "[" + fmtTs(msg.ts) + "] ", Boolean(msg.isAdmin));
+        (() => { const f = fmtTs(msg.ts ?? msg.time); placeCrownBeforeTs(el.lastElementChild, f ? "[" + f + "] " : "", Boolean(msg.isAdmin)); })();
       }, 20);
     });
   }
