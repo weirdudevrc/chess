@@ -1961,36 +1961,7 @@
     return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  // Stamp any chat line added to chat containers that doesn't already have a timestamp
-  const stampObserver = new MutationObserver((mutations) => {
-    for (const m of mutations) {
-      for (const node of m.addedNodes) {
-        if (!(node instanceof HTMLElement)) continue;
-        if (node.dataset.stamped) continue;
-        const container = node.closest?.("[id*='chat'], [class*='chat']");
-        if (!container) continue;
-        const text = (node.textContent || "").trim();
-        if (!text || /^\[\d{1,2}:\d{2}/.test(text)) continue;
-        node.dataset.stamped = "1";
-        const tag = document.createElement("span");
-        tag.className = "msg-ts";
-        tag.textContent = "[" + fmtTime(Date.now()) + "] ";
-        tag.style.cssText = "opacity:0.6; font-size:0.82em; margin-right:4px; user-select:none;";
-        node.prepend(tag);
-      }
-    }
-  });
-
-  function startObserver() {
-    if (document.body) {
-      stampObserver.observe(document.body, { childList: true, subtree: true });
-    }
-  }
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", startObserver);
-  } else {
-    startObserver();
-  }
+  
 
   function hookAuthPersistence() {
     const s = getSocket();
@@ -2019,6 +1990,85 @@
 
   setInterval(hookAuthPersistence, 300);
   hookAuthPersistence();
+})();
+</script>
+
+
+<script>
+(function () {
+  const KEY = "chess_admin_token_v2";
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+
+  function fmtTs(ts) {
+    const n = Number(ts);
+    if (!Number.isFinite(n) || n <= 0) return "";
+    return new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+
+  function applyTimestampsToContainer(container, messages) {
+    if (!container || !Array.isArray(messages)) return;
+    const rows = Array.from(container.children);
+    const offset = Math.max(0, rows.length - messages.length);
+    for (let i = 0; i < messages.length; i++) {
+      const row = rows[offset + i];
+      const msg = messages[i];
+      if (!row || !msg || !msg.ts) continue;
+      if (row.querySelector(".msg-ts")) continue;
+      const span = document.createElement("span");
+      span.className = "msg-ts";
+      span.textContent = "[" + fmtTs(msg.ts) + "] ";
+      span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
+      row.prepend(span);
+    }
+  }
+
+  function wire() {
+    const s = getSocket();
+    if (!s || s.__v2Wired) return;
+    s.__v2Wired = true;
+
+    const tryResume = () => {
+      const tok = localStorage.getItem(KEY);
+      if (tok) s.emit("admin:resume", { token: tok });
+    };
+    if (s.connected) tryResume();
+    s.on("connect", tryResume);
+
+    s.on("admin:auth", (res) => {
+      if (res && res.ok) {
+        if (res.adminToken) localStorage.setItem(KEY, res.adminToken);
+        document.body.classList.add("admin-authed");
+        const btn = document.getElementById("god-mode-toggle");
+        if (btn) btn.style.display = "inline-flex";
+      } else if (res && res.ok === false) {
+        localStorage.removeItem(KEY);
+      }
+    });
+
+    s.on("chat:history", (payload) => {
+      if (!payload || !Array.isArray(payload.messages)) return;
+      const targetId = payload.channel === "global" ? "global-chat" : payload.channel === "room" ? "room-chat" : "match-chat";
+      const el = document.getElementById(targetId) || document.querySelector("[id*='chat']");
+      setTimeout(() => applyTimestampsToContainer(el, payload.messages), 30);
+    });
+
+    s.on("chat:message", (msg) => {
+      if (!msg || !msg.ts) return;
+      const targetId = msg.channel === "global" ? "global-chat" : msg.channel === "room" ? "room-chat" : "match-chat";
+      const el = document.getElementById(targetId) || document.querySelector("[id*='chat']");
+      setTimeout(() => {
+        if (!el || !el.lastElementChild || el.lastElementChild.querySelector(".msg-ts")) return;
+        const span = document.createElement("span");
+        span.className = "msg-ts";
+        span.textContent = "[" + fmtTs(msg.ts) + "] ";
+        span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
+        el.lastElementChild.prepend(span);
+      }, 20);
+    });
+  }
+
+  setInterval(wire, 250);
+  wire();
 })();
 </script>
 

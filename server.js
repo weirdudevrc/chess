@@ -32,6 +32,55 @@ function verifyAdminSession(token) {
 const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
+
+const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, "admin-sessions.json");
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+let adminSessions = new Map();
+
+function loadAdminSessions() {
+  try {
+    if (!fs.existsSync(ADMIN_SESSIONS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(ADMIN_SESSIONS_FILE, "utf8"));
+    const now = Date.now();
+    for (const [token, exp] of Object.entries(raw || {})) {
+      if (typeof exp === "number" && exp > now) adminSessions.set(token, exp);
+    }
+  } catch {}
+}
+
+function saveAdminSessions() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const out = {};
+    for (const [token, exp] of adminSessions.entries()) {
+      if (exp > now) out[token] = exp;
+    }
+    fs.writeFileSync(ADMIN_SESSIONS_FILE, JSON.stringify(out), "utf8");
+  } catch {}
+}
+
+function issueAdminSession() {
+  const token = crypto.randomBytes(24).toString("hex");
+  adminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  saveAdminSessions();
+  return token;
+}
+
+function verifyAdminSession(token) {
+  if (!token || typeof token !== "string") return false;
+  const exp = adminSessions.get(token);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    adminSessions.delete(token);
+    saveAdminSessions();
+    return false;
+  }
+  return true;
+}
+
+loadAdminSessions();
+
 const GLOBAL_ROOM = "global";
 const ALLOWED_MINUTES = new Set([1, 3, 5, 10, 15, 30]);
 const HISTORY_LIMIT = 100;
@@ -100,7 +149,11 @@ function getChatHistory(bucket, key) {
 const games = new Map();
 const socketMeta = new Map();
 
+function stripCrownEmoji(v) {
+  return String(v || "").replace(/[👑]/g, "").replace(/\uFE0F/g, "").trim();
+}
 function sanitizeName(raw, fallback) {
+  arguments[0] = stripCrownEmoji(arguments[0]);
   if (typeof raw !== "string") return fallback;
   const cleaned = raw.trim().slice(0, 24);
   return cleaned || fallback;
@@ -300,7 +353,13 @@ io.on("connection", (socket) => {
   socket.on("admin:login", ({ username, password } = {}) => {
     const ok = String(username || "").trim() === ADMIN_USER && String(password || "") === ADMIN_PASS;
     socket.data.isAdmin = ok;
-    socket.emit("admin:auth", ok ? { ok: true } : { ok: false, error: "Invalid credentials" });
+    if (ok) {
+      socket.data.isAdmin = true;
+      if (meta && meta.nickname) meta.nickname = stripCrownEmoji(meta.nickname);
+      socket.emit("admin:auth", { ok: true, adminToken: issueAdminSession() });
+    } else {
+      socket.emit("admin:auth", { ok: false, error: "Invalid credentials" });
+    }
   });
 
 
@@ -379,7 +438,8 @@ io.on("connection", (socket) => {
     recordChatMessage("global", null, msg);
     (() => {
       const __m = Object.assign({}, msg);
-      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+      __m.sender = stripCrownEmoji(__m.sender);
+      if (socket.data.isAdmin && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(GLOBAL_ROOM).emit("chat:message", __m);
@@ -698,7 +758,8 @@ function setFenTurn(chess, turnColor) {
     recordChatMessage("games", meta.gameId, msg);
     (() => {
       const __m = Object.assign({}, msg);
-      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+      __m.sender = stripCrownEmoji(__m.sender);
+      if (socket.data.isAdmin && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(`game:${meta.gameId}`).emit("chat:message", __m);
@@ -742,7 +803,8 @@ function setFenTurn(chess, turnColor) {
     recordChatMessage("rooms", meta.chatRoom, msg);
     (() => {
       const __m = Object.assign({}, msg);
-      if (socket.data.isAdmin && __m.sender && !String(__m.sender).startsWith("👑")) {
+      __m.sender = stripCrownEmoji(__m.sender);
+      if (socket.data.isAdmin && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", __m);
