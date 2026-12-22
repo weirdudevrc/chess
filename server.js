@@ -7,6 +7,28 @@ const { Chess } = require("chess.js");
 
 const app = express();
 const server = http.createServer(app);
+
+const crypto = require("crypto");
+const adminSessions = new Map(); // token -> expiresAt
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+
+function issueAdminSession() {
+  const token = crypto.randomBytes(24).toString("hex");
+  adminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  return token;
+}
+
+function verifyAdminSession(token) {
+  if (!token || typeof token !== "string") return false;
+  const exp = adminSessions.get(token);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    adminSessions.delete(token);
+    return false;
+  }
+  return true;
+}
+
 const io = new Server(server);
 
 const PORT = process.env.PORT || 3000;
@@ -268,6 +290,13 @@ io.on("connection", (socket) => {
   });
 
   
+  socket.on("admin:resume", ({ token } = {}) => {
+    if (verifyAdminSession(token)) {
+      socket.data.isAdmin = true;
+      socket.emit("admin:auth", { ok: true, adminToken: token, resumed: true });
+    }
+  });
+
   socket.on("admin:login", ({ username, password } = {}) => {
     const ok = String(username || "").trim() === ADMIN_USER && String(password || "") === ADMIN_PASS;
     socket.data.isAdmin = ok;
