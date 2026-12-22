@@ -9,30 +9,6 @@ const app = express();
 const server = http.createServer(app);
 
 const crypto = require("crypto");
-const adminSessions = new Map(); // token -> expiresAt
-const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-
-function issueAdminSession() {
-  const token = crypto.randomBytes(24).toString("hex");
-  adminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
-  return token;
-}
-
-function verifyAdminSession(token) {
-  if (!token || typeof token !== "string") return false;
-  const exp = adminSessions.get(token);
-  if (!exp) return false;
-  if (Date.now() > exp) {
-    adminSessions.delete(token);
-    return false;
-  }
-  return true;
-}
-
-const io = new Server(server);
-
-const PORT = process.env.PORT || 3000;
-
 const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, "admin-sessions.json");
 const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 let adminSessions = new Map();
