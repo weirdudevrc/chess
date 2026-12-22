@@ -583,10 +583,7 @@ function setFenTurn(chess, turnColor) {
       g._godOwner = null;
       if (g._godSnapshot) {
         const snap = g._godSnapshot;
-        try {
-          if (snap.fen && typeof chess.load === "function") chess.load(snap.fen);
-        } catch {}
-        setFenTurn(chess, snap.turn);
+                setFenTurn(chess, snap.turn);
         if (snap.clocks && g.clocks) {
           g.clocks.white = snap.clocks.white;
           g.clocks.black = snap.clocks.black;
