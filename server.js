@@ -74,9 +74,11 @@ function hydrateHistoryCrowns(messages) {
   return messages.map((m) => {
     const copy = Object.assign({}, m);
     const parsedTs = typeof copy.ts === "number" ? copy.ts : Date.parse(copy.time);
-    if (Number.isFinite(parsedTs) && parsedTs > 0) copy.ts = parsedTs;
+    copy.ts = Number.isFinite(parsedTs) && parsedTs > 0 ? parsedTs : null;
     const cleanSender = stripCrownEmoji(copy.sender);
-    copy.sender = copy.isAdmin && cleanSender ? "👑 " + cleanSender : cleanSender;
+    const showCrown = Boolean(copy.isAdmin);
+    copy.isAdmin = showCrown;
+    copy.sender = showCrown && cleanSender ? "👑 " + cleanSender : cleanSender;
     return copy;
   });
 }
@@ -338,6 +340,7 @@ io.on("connection", (socket) => {
   socket.on("admin:resume", ({ token } = {}) => {
     if (verifyAdminSession(token)) {
       socket.data.isAdmin = true;
+      if (typeof socket.data.showCrown !== "boolean") socket.data.showCrown = true;
       socket.emit("admin:auth", { ok: true, adminToken: token, resumed: true });
     }
   });
@@ -348,11 +351,18 @@ io.on("connection", (socket) => {
     socket.data.isAdmin = ok;
     if (ok) {
       socket.data.isAdmin = true;
+      socket.data.showCrown = true;
       if (meta && meta.nickname) meta.nickname = stripCrownEmoji(meta.nickname);
       socket.emit("admin:auth", { ok: true, adminToken: issueAdminSession() });
     } else {
       socket.emit("admin:auth", { ok: false, error: "Invalid credentials" });
     }
+  });
+
+  socket.on("admin:setCrown", ({ enabled } = {}) => {
+    if (!socket.data.isAdmin) return;
+    socket.data.showCrown = Boolean(enabled);
+    socket.emit("admin:crownState", { enabled: socket.data.showCrown });
   });
 
 
@@ -428,13 +438,15 @@ io.on("connection", (socket) => {
       text,
       time: new Date().toISOString(),
       ts: Date.now(),
-      isAdmin: Boolean(socket.data.isAdmin)
+      isAdmin: Boolean(socket.data.isAdmin && socket.data.showCrown !== false),
     };
     recordChatMessage("global", null, msg);
     (() => {
       const __m = Object.assign({}, msg);
       __m.sender = stripCrownEmoji(__m.sender);
-      if (socket.data.isAdmin && __m.sender) {
+      const showCrown = Boolean(socket.data.isAdmin && socket.data.showCrown !== false);
+      __m.isAdmin = showCrown;
+      if (showCrown && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(GLOBAL_ROOM).emit("chat:message", __m);
@@ -750,13 +762,15 @@ function setFenTurn(chess, turnColor) {
       text,
       time: new Date().toISOString(),
       ts: Date.now(),
-      isAdmin: Boolean(socket.data.isAdmin)
+      isAdmin: Boolean(socket.data.isAdmin && socket.data.showCrown !== false),
     };
     recordChatMessage("games", meta.gameId, msg);
     (() => {
       const __m = Object.assign({}, msg);
       __m.sender = stripCrownEmoji(__m.sender);
-      if (socket.data.isAdmin && __m.sender) {
+      const showCrown = Boolean(socket.data.isAdmin && socket.data.showCrown !== false);
+      __m.isAdmin = showCrown;
+      if (showCrown && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(`game:${meta.gameId}`).emit("chat:message", __m);
@@ -797,13 +811,15 @@ function setFenTurn(chess, turnColor) {
       text,
       time: new Date().toISOString(),
       ts: Date.now(),
-      isAdmin: Boolean(socket.data.isAdmin)
+      isAdmin: Boolean(socket.data.isAdmin && socket.data.showCrown !== false),
     };
     recordChatMessage("rooms", meta.chatRoom, msg);
     (() => {
       const __m = Object.assign({}, msg);
       __m.sender = stripCrownEmoji(__m.sender);
-      if (socket.data.isAdmin && __m.sender) {
+      const showCrown = Boolean(socket.data.isAdmin && socket.data.showCrown !== false);
+      __m.isAdmin = showCrown;
+      if (showCrown && __m.sender) {
         __m.sender = "👑 " + __m.sender;
       }
       io.to(`chatroom:${meta.chatRoom}`).emit("chat:message", __m);

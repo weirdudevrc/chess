@@ -1994,111 +1994,217 @@
 </script>
 
 
+
 <script>
 (function () {
-  const KEY = "chess_admin_token_v2";
+  const TOKEN_KEY = "chess_admin_token_v2";
+  const CROWN_KEY = "chess_admin_crown_enabled";
   const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+  const recentMeta = []; // [{ sender, text, ts, isAdmin, channel }]
+
+  function getCrownPref() {
+    const v = localStorage.getItem(CROWN_KEY);
+    return v === null ? true : v === "true";
+  }
 
   function fmtTs(raw) {
+    if (raw === undefined || raw === null) return "";
     const n = typeof raw === "number" ? raw : Date.parse(raw);
     if (!Number.isFinite(n) || n <= 0) return "";
     return new Date(n).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   }
 
-  function placeCrownBeforeTs(row, tsText, isAdmin) {
-    if (!row) return;
-    let crownEl = row.querySelector(".msg-crown");
-    const hasCrownInText = /👑/.test(row.textContent || "");
-    if ((isAdmin || hasCrownInText) && !crownEl) {
-      crownEl = document.createElement("span");
-      crownEl.className = "msg-crown";
-      crownEl.textContent = "👑 ";
-      crownEl.style.cssText = "margin-right:3px;";
-      // Strip any inline 👑 from direct text nodes so it doesn't duplicate
-      for (const n of Array.from(row.childNodes)) {
-        if (n.nodeType === Node.TEXT_NODE && n.nodeValue.includes("👑")) {
-          n.nodeValue = n.nodeValue.replace(/👑\s*/g, "");
-        }
+  function ensureCrownToggleButton() {
+    if (!document.body.classList.contains("admin-authed")) return;
+    if (document.getElementById("admin-crown-toggle")) return;
+
+    const anchor =
+      document.getElementById("god-mode-toggle") ||
+      document.querySelector("[data-admin-controls]") ||
+      document.body;
+
+    const btn = document.createElement("button");
+    btn.id = "admin-crown-toggle";
+    btn.type = "button";
+    btn.style.cssText = "margin-left:6px;padding:4px 8px;font-size:12px;cursor:pointer;";
+
+    const syncLabel = () => {
+      const enabled = getCrownPref();
+      btn.textContent = enabled ? "Crown: ON" : "Crown: OFF";
+      btn.setAttribute("aria-pressed", String(enabled));
+    };
+
+    btn.addEventListener("click", () => {
+      const next = !getCrownPref();
+      localStorage.setItem(CROWN_KEY, String(next));
+      syncLabel();
+      const s = getSocket();
+      if (s) s.emit("admin:setCrown", { enabled: next });
+    });
+
+    syncLabel();
+    if (anchor === document.body) {
+      btn.style.position = "fixed";
+      btn.style.bottom = "12px";
+      btn.style.right = "12px";
+      btn.style.zIndex = "9999";
+    }
+    anchor.insertAdjacentElement("afterend", btn);
+  }
+
+  function decorateRow(row, meta) {
+    if (!(row instanceof HTMLElement) || !meta) return;
+    const tsText = fmtTs(meta.ts ?? meta.time);
+    const tsLabel = tsText ? "[" + tsText + "] " : "";
+    const isAdmin = Boolean(meta.isAdmin);
+
+    // Remove stale badges before re-ordering
+    row.querySelectorAll(".msg-crown, .msg-ts").forEach((el) => el.remove());
+
+    // Strip inline 👑 from text nodes so crown sits cleanly left of timestamp
+    const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+    const textNodes = [];
+    let cur;
+    while ((cur = walker.nextNode())) textNodes.push(cur);
+    for (const tn of textNodes) {
+      if (tn.nodeValue && tn.nodeValue.includes("👑")) {
+        tn.nodeValue = tn.nodeValue.replace(/👑s*/g, "");
       }
     }
 
-    let tsEl = row.querySelector(".msg-ts");
-    if (!tsEl && tsText) {
-      tsEl = document.createElement("span");
+    if (tsLabel) {
+      const tsEl = document.createElement("span");
       tsEl.className = "msg-ts";
-      tsEl.textContent = tsText;
-      tsEl.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
+      tsEl.textContent = tsLabel;
+      tsEl.style.cssText = "opacity:0.65;font-size:0.82em;margin-right:4px;";
+      row.prepend(tsEl);
     }
 
-    if (crownEl) row.prepend(crownEl);
-    if (tsEl) {
-      if (crownEl && crownEl.nextSibling) {
-        row.insertBefore(tsEl, crownEl.nextSibling);
+    if (isAdmin) {
+      const crownEl = document.createElement("span");
+      crownEl.className = "msg-crown";
+      crownEl.textContent = "👑 ";
+      crownEl.style.cssText = "margin-right:2px;";
+      row.prepend(crownEl);
+    }
+  }
+
+  function findChatRows(container) {
+    if (!container) return [];
+    const direct = Array.from(container.children).filter((el) => el instanceof HTMLElement);
+    return direct;
+  }
+
+  function matchAndDecorate(messages, isHistory) {
+    if (!Array.isArray(messages) || !messages.length) return;
+    const containers = Array.from(
+      document.querySelectorAll("[id*='chat'], [class*='chat-messages'], [class*='chat-log'], [class*='messages']")
+    ).filter((el) => el.children && el.children.length > 0);
+
+    for (const container of containers) {
+      const rows = findChatRows(container);
+      if (!rows.length) continue;
+      if (isHistory) {
+        const start = Math.max(0, rows.length - messages.length);
+        for (let i = 0; i < messages.length; i++) {
+          const row = rows[start + i];
+          if (row) decorateRow(row, messages[i]);
+        }
       } else {
-        row.prepend(tsEl);
+        const lastMsg = messages[messages.length - 1];
+        const lastRow = rows[rows.length - 1];
+        if (lastRow && lastMsg) decorateRow(lastRow, lastMsg);
       }
     }
   }
 
-  function applyTimestampsToContainer(container, messages) {
-    if (!container || !Array.isArray(messages)) return;
-    const rows = Array.from(container.children);
-    const offset = Math.max(0, rows.length - messages.length);
-    for (let i = 0; i < messages.length; i++) {
-      const row = rows[offset + i];
-      const msg = messages[i];
-      if (!row || !msg) continue;
-      const rawTs = msg.ts ?? msg.time; const formatted = fmtTs(rawTs); const tsText = formatted ? "[" + formatted + "] " : "";
-      placeCrownBeforeTs(row, tsText, Boolean(msg.isAdmin));
+  function pushMeta(msg) {
+    if (!msg) return;
+    recentMeta.push(msg);
+    if (recentMeta.length > 300) recentMeta.shift();
+  }
+
+  // Fallback observer for async renders (e.g., React/framework or delayed DOM append)
+  const observer = new MutationObserver((mutations) => {
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.classList.contains("msg-ts") || node.classList.contains("msg-crown")) continue;
+        const host = node.closest?.("[id*='chat'], [class*='chat'], [class*='messages']");
+        if (!host) continue;
+        const text = (node.textContent || "").trim();
+        if (!text) continue;
+        const matched = [...recentMeta].reverse().find((item) => item.text && text.includes(item.text.slice(0, 40)));
+        if (matched) decorateRow(node, matched);
+      }
     }
+  });
+
+  if (document.body) {
+    observer.observe(document.body, { childList: true, subtree: true });
+  } else {
+    document.addEventListener("DOMContentLoaded", () => {
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
   }
 
   function wire() {
     const s = getSocket();
-    if (!s || s.__v2Wired) return;
-    s.__v2Wired = true;
+    if (!s || s.__v3Wired) return;
+    s.__v3Wired = true;
 
+    const sendCrownPref = () => s.emit("admin:setCrown", { enabled: getCrownPref() });
     const tryResume = () => {
-      const tok = localStorage.getItem(KEY);
+      const tok = localStorage.getItem(TOKEN_KEY);
       if (tok) s.emit("admin:resume", { token: tok });
     };
+
     if (s.connected) tryResume();
     s.on("connect", tryResume);
 
     s.on("admin:auth", (res) => {
       if (res && res.ok) {
-        if (res.adminToken) localStorage.setItem(KEY, res.adminToken);
+        if (res.adminToken) localStorage.setItem(TOKEN_KEY, res.adminToken);
         document.body.classList.add("admin-authed");
         const btn = document.getElementById("god-mode-toggle");
         if (btn) btn.style.display = "inline-flex";
+        ensureCrownToggleButton();
+        sendCrownPref();
       } else if (res && res.ok === false) {
-        localStorage.removeItem(KEY);
+        localStorage.removeItem(TOKEN_KEY);
+      }
+    });
+
+    s.on("admin:crownState", (st) => {
+      if (st && typeof st.enabled === "boolean") {
+        localStorage.setItem(CROWN_KEY, String(st.enabled));
+        const btn = document.getElementById("admin-crown-toggle");
+        if (btn) {
+          btn.textContent = st.enabled ? "Crown: ON" : "Crown: OFF";
+          btn.setAttribute("aria-pressed", String(st.enabled));
+        }
       }
     });
 
     s.on("chat:history", (payload) => {
       if (!payload || !Array.isArray(payload.messages)) return;
-      const targetId = payload.channel === "global" ? "global-chat" : payload.channel === "room" ? "room-chat" : "match-chat";
-      const el = document.getElementById(targetId) || document.querySelector("[id*='chat']");
-      setTimeout(() => applyTimestampsToContainer(el, payload.messages), 30);
+      payload.messages.forEach(pushMeta);
+      requestAnimationFrame(() => matchAndDecorate(payload.messages, true));
+      setTimeout(() => matchAndDecorate(payload.messages, true), 120);
     });
 
     s.on("chat:message", (msg) => {
-      if (!msg || !msg.ts) return;
-      const targetId = msg.channel === "global" ? "global-chat" : msg.channel === "room" ? "room-chat" : "match-chat";
-      const el = document.getElementById(targetId) || document.querySelector("[id*='chat']");
-      setTimeout(() => {
-        if (!el || !el.lastElementChild || el.lastElementChild.querySelector(".msg-ts")) return;
-        const span = document.createElement("span");
-        span.className = "msg-ts";
-        span.textContent = "[" + fmtTs(msg.ts) + "] ";
-        span.style.cssText = "opacity:0.6;font-size:0.82em;margin-right:4px;";
-        (() => { const f = fmtTs(msg.ts ?? msg.time); placeCrownBeforeTs(el.lastElementChild, f ? "[" + f + "] " : "", Boolean(msg.isAdmin)); })();
-      }, 20);
+      if (!msg) return;
+      pushMeta(msg);
+      requestAnimationFrame(() => matchAndDecorate([msg], false));
+      setTimeout(() => matchAndDecorate([msg], false), 80);
     });
   }
 
-  setInterval(wire, 250);
+  setInterval(() => {
+    wire();
+    ensureCrownToggleButton();
+  }, 300);
   wire();
 })();
 </script>
