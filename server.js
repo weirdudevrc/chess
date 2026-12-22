@@ -173,6 +173,8 @@ function emitGameState(gameId) {
       black: Math.max(0, Math.ceil(g.clocks.black / 1000)),
     },
     gameOver: Boolean(g.gameOver),
+    godMode: Boolean(g._godActive),
+    godOwner: g._godOwner || null,
     drawOfferFrom: g.drawOfferFrom,
     resetRequestFrom: g.resetRequestFrom,
     seats: {
@@ -220,7 +222,7 @@ function startClockLoop(gameId) {
   if (!g || g.timeControlMs === null || g.tickTimer) return;
 
   g.tickTimer = setInterval(() => {
-    if (g.gameOver || !g.seats.white || !g.seats.black) return;
+    if (g.gameOver || g._godActive || !g.seats.white || !g.seats.black) return;
     const now = Date.now();
     if (g.lastTickAt) {
       const elapsed = now - g.lastTickAt;
@@ -553,29 +555,52 @@ function setFenTurn(chess, turnColor) {
     const myColor = g.seats?.white === socket.id ? "w" : g.seats?.black === socket.id ? "b" : "w";
 
     if (enabled) {
-      if (!g._godSnapshot) {
+      if (!g._godActive) {
         g._godSnapshot = {
+          fen: chess.fen(),
           turn: typeof chess.turn === "function" ? chess.turn() : "w",
           clocks: g.clocks ? { ...g.clocks } : null,
+          gameOver: Boolean(g.gameOver),
+          endReason: g.endReason ?? null,
+          winner: g.winner ?? null,
+          drawOfferFrom: g.drawOfferFrom ?? null,
+          resetRequestFrom: g.resetRequestFrom ?? null,
         };
       }
       g._godActive = true;
+      g._godOwner = socket.id;
+      g.gameOver = false;
+      g.endReason = null;
+      g.winner = null;
+      g.drawOfferFrom = null;
+      g.resetRequestFrom = null;
       setFenTurn(chess, myColor);
       g.fen = chess.fen();
-      g.lastTickAt = Date.now();
+      g.lastTickAt = null;
       emitGameState(gameId);
     } else {
       g._godActive = false;
+      g._godOwner = null;
       if (g._godSnapshot) {
-        setFenTurn(chess, g._godSnapshot.turn);
-        if (g._godSnapshot.clocks && g.clocks) {
-          g.clocks.white = g._godSnapshot.clocks.white;
-          g.clocks.black = g._godSnapshot.clocks.black;
+        const snap = g._godSnapshot;
+        try {
+          if (snap.fen && typeof chess.load === "function") chess.load(snap.fen);
+        } catch {}
+        setFenTurn(chess, snap.turn);
+        if (snap.clocks && g.clocks) {
+          g.clocks.white = snap.clocks.white;
+          g.clocks.black = snap.clocks.black;
         }
+        g.gameOver = Boolean(snap.gameOver);
+        g.endReason = snap.endReason;
+        g.winner = snap.winner;
+        g.drawOfferFrom = snap.drawOfferFrom;
+        g.resetRequestFrom = snap.resetRequestFrom;
         g._godSnapshot = null;
       }
       g.fen = chess.fen();
-      g.lastTickAt = Date.now();
+      g.lastTickAt = g.seats?.white && g.seats?.black && !g.gameOver ? Date.now() : null;
+      if (!g.gameOver && g.timeControlMs !== null) startClockLoop(gameId);
       emitGameState(gameId);
     }
   });

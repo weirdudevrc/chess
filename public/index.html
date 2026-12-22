@@ -2233,5 +2233,75 @@
 })();
 </script>
 
+
+<script id="chess_god_mode_guard">
+(function () {
+  const getSocket = () => window.socket || (typeof socket !== "undefined" ? socket : null);
+  let godActive = false;
+
+  function applyClientGodState(enabled) {
+    godActive = Boolean(enabled);
+    document.body.classList.toggle("god-mode-active", godActive);
+    window.__GOD_MODE__ = godActive;
+
+    // Clear any queued premoves when entering or leaving God Mode
+    if (Array.isArray(window.premoveQueue)) window.premoveQueue.length = 0;
+    if (typeof window.clearPremoves === "function") {
+      try { window.clearPremoves(); } catch {}
+    }
+
+    // Hide/disable check & game-over overlays while God Mode is active
+    const overlays = document.querySelectorAll(
+      "[id*='gameover'], [class*='gameover'], [id*='check-banner'], [class*='check-banner'], [data-premove-badge]"
+    );
+    overlays.forEach((el) => {
+      if (!(el instanceof HTMLElement)) return;
+      if (godActive) {
+        el.dataset.prevDisplay = el.style.display || "";
+        el.style.display = "none";
+      } else if ("prevDisplay" in el.dataset) {
+        el.style.display = el.dataset.prevDisplay;
+        delete el.dataset.prevDisplay;
+      }
+    });
+  }
+
+  // Block premove registration while God Mode is active
+  document.addEventListener("pointerdown", (e) => {
+    if (!godActive) return;
+    const target = e.target instanceof HTMLElement ? e.target.closest("[data-premove], .premove-toggle") : null;
+    if (target) {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+    }
+  }, true);
+
+  function hook() {
+    const s = getSocket();
+    if (!s || s.__godGuardWired) return;
+    s.__godGuardWired = true;
+
+    s.on("admin:godMode", (payload) => {
+      if (payload && typeof payload.enabled === "boolean") {
+        applyClientGodState(payload.enabled);
+      }
+    });
+
+    s.on("game:state", (state) => {
+      if (!state || typeof state.godMode !== "boolean") return;
+      applyClientGodState(state.godMode);
+      if (state.godMode) {
+        state.inCheck = false;
+        state.gameOver = false;
+        state.statusType = "normal";
+      }
+    });
+  }
+
+  setInterval(hook, 250);
+  hook();
+})();
+</script>
+
 </body>
 </html>
