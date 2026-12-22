@@ -9,6 +9,12 @@ const app = express();
 const server = http.createServer(app);
 
 const crypto = require("crypto");
+const GLOBAL_ROOM = "global";
+const ALLOWED_MINUTES = new Set([1, 3, 5, 10, 15, 30]);
+const HISTORY_LIMIT = 100;
+
+const DATA_DIR = path.join(__dirname, "data");
+
 const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, "admin-sessions.json");
 const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
 let adminSessions = new Map();
@@ -57,11 +63,6 @@ function verifyAdminSession(token) {
 
 loadAdminSessions();
 
-const GLOBAL_ROOM = "global";
-const ALLOWED_MINUTES = new Set([1, 3, 5, 10, 15, 30]);
-const HISTORY_LIMIT = 100;
-
-const DATA_DIR = path.join(__dirname, "data");
 const HISTORY_FILE = path.join(DATA_DIR, "chat-history.json");
 
 app.use(express.static(path.join(__dirname, "public")));
