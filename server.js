@@ -15,54 +15,6 @@ const HISTORY_LIMIT = 100;
 
 const DATA_DIR = path.join(__dirname, "data");
 
-const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, "admin-sessions.json");
-const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
-let adminSessions = new Map();
-
-function loadAdminSessions() {
-  try {
-    if (!fs.existsSync(ADMIN_SESSIONS_FILE)) return;
-    const raw = JSON.parse(fs.readFileSync(ADMIN_SESSIONS_FILE, "utf8"));
-    const now = Date.now();
-    for (const [token, exp] of Object.entries(raw || {})) {
-      if (typeof exp === "number" && exp > now) adminSessions.set(token, exp);
-    }
-  } catch {}
-}
-
-function saveAdminSessions() {
-  try {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const now = Date.now();
-    const out = {};
-    for (const [token, exp] of adminSessions.entries()) {
-      if (exp > now) out[token] = exp;
-    }
-    fs.writeFileSync(ADMIN_SESSIONS_FILE, JSON.stringify(out), "utf8");
-  } catch {}
-}
-
-function issueAdminSession() {
-  const token = crypto.randomBytes(24).toString("hex");
-  adminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
-  saveAdminSessions();
-  return token;
-}
-
-function verifyAdminSession(token) {
-  if (!token || typeof token !== "string") return false;
-  const exp = adminSessions.get(token);
-  if (!exp) return false;
-  if (Date.now() > exp) {
-    adminSessions.delete(token);
-    saveAdminSessions();
-    return false;
-  }
-  return true;
-}
-
-loadAdminSessions();
-
 const HISTORY_FILE = path.join(DATA_DIR, "chat-history.json");
 
 app.use(express.static(path.join(__dirname, "public")));
@@ -296,6 +248,55 @@ function performReset(gameId, g) {
 
 const ADMIN_USER = process.env.ADMIN_USER || "weirdude";
 const ADMIN_PASS = process.env.ADMIN_PASS || "5142";
+
+const ADMIN_SESSIONS_FILE = path.join(DATA_DIR, "admin-sessions.json");
+const ADMIN_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7;
+let adminSessions = new Map();
+
+function loadAdminSessions() {
+  try {
+    if (!fs.existsSync(ADMIN_SESSIONS_FILE)) return;
+    const raw = JSON.parse(fs.readFileSync(ADMIN_SESSIONS_FILE, "utf8"));
+    const now = Date.now();
+    for (const [token, exp] of Object.entries(raw || {})) {
+      if (typeof exp === "number" && exp > now) adminSessions.set(token, exp);
+    }
+  } catch {}
+}
+
+function saveAdminSessions() {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    const now = Date.now();
+    const out = {};
+    for (const [token, exp] of adminSessions.entries()) {
+      if (exp > now) out[token] = exp;
+    }
+    fs.writeFileSync(ADMIN_SESSIONS_FILE, JSON.stringify(out), "utf8");
+  } catch {}
+}
+
+function issueAdminSession() {
+  const token = crypto.randomBytes(24).toString("hex");
+  adminSessions.set(token, Date.now() + ADMIN_SESSION_TTL_MS);
+  saveAdminSessions();
+  return token;
+}
+
+function verifyAdminSession(token) {
+  if (!token || typeof token !== "string") return false;
+  const exp = adminSessions.get(token);
+  if (!exp) return false;
+  if (Date.now() > exp) {
+    adminSessions.delete(token);
+    saveAdminSessions();
+    return false;
+  }
+  return true;
+}
+
+loadAdminSessions();
+
 
 io.on("connection", (socket) => {
   socket.data.isAdmin = false;
