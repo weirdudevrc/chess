@@ -7,7 +7,7 @@ const { Chess } = require("chess.js");
 
 const app = express();
 const server = http.createServer(app);
-
+const PORT = Number(process.env.PORT) || 3000;
 const crypto = require("crypto");
 const GLOBAL_ROOM = "global";
 const ALLOWED_MINUTES = new Set([1, 3, 5, 10, 15, 30]);
@@ -296,6 +296,8 @@ function verifyAdminSession(token) {
 }
 
 loadAdminSessions();
+const io = new Server(server);
+
 
 
 io.on("connection", (socket) => {
@@ -329,6 +331,7 @@ io.on("connection", (socket) => {
   });
 
   socket.on("admin:login", ({ username, password } = {}) => {
+    const meta = socketMeta.get(socket.id);
     const ok = String(username || "").trim() === ADMIN_USER && String(password || "") === ADMIN_PASS;
     socket.data.isAdmin = ok;
     if (ok) {
